@@ -235,6 +235,52 @@ check "user cannot delete another user's notification" 403 "$R"
 R=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE "$FS/notifications/n-$ID2" -H "Authorization: Bearer $T2")
 check "user can delete own notification" 200 "$R"
 
+# ── Section membership & cross-section role scoping ───────────────────────
+# T4 is not a member of sec1 (left sec2 in #26; never joined sec1).
+# T1 is sectionManager in sec1 only.
+# T3 is tripLeader in sec1 only.
+U5=$(signup plain@test.com)
+T5=$(echo "$U5" | jq -r .idToken)
+ID5=$(echo "$U5" | jq -r .localId)
+admin_patch "sections/sec1/members/$ID5" "$(member_doc "$ID5" sec1 member)" >/dev/null
+admin_patch "sections/sec2/members/$ID5" "$(member_doc "$ID5" sec2 member)" >/dev/null
+admin_patch "sections/sec2/events/evt-sec2" '{"fields":{"id":{"stringValue":"evt-sec2"},"sectionId":{"stringValue":"sec2"},"title":{"stringValue":"Sec 2 Event"},"status":{"stringValue":"published"},"requiresApproval":{"booleanValue":false},"maxParticipants":{"integerValue":"10"},"creatorId":{"stringValue":"'$ID1'"},"tripLeaderIds":{"arrayValue":{"values":[]}}}}' >/dev/null
+admin_patch "sections/sec2/events/evt-sec2/registrations/$ID5" "$(reg "$ID5" pending)" >/dev/null
+
+# Non-member cannot read events or register in sec1.
+R=$(curl -s -o /dev/null -w '%{http_code}' "$FS/sections/sec1/events/evt-open" -H "Authorization: Bearer $T4")
+check "non-member cannot read event in sec1" 403 "$R"
+
+R=$(user_patch "sections/sec1/events/evt-open/registrations/$ID4" "$(reg "$ID4" approved)" "$T4")
+check "non-member cannot register for event in sec1" 403 "$R"
+
+# Plain member of sec1 (T5) cannot create events in sec1 or update sec1.
+R=$(user_patch "sections/sec1/events/evt-by-member" '{"fields":{"id":{"stringValue":"evt-by-member"},"sectionId":{"stringValue":"sec1"},"title":{"stringValue":"Nope"}}}' "$T5")
+check "plain member cannot create event in sec1" 403 "$R"
+
+R=$(user_patch "sections/sec1" '{"fields":{"id":{"stringValue":"sec1"},"name":{"stringValue":"Hacked"}}}' "$T5")
+check "plain member cannot update section doc" 403 "$R"
+
+# Trip leader in sec1 (T3) cannot manage events/registrations in sec2, nor act as sectionManager.
+R=$(user_patch "sections/sec2/events/evt-by-other-leader" '{"fields":{"id":{"stringValue":"evt-by-other-leader"},"sectionId":{"stringValue":"sec2"},"title":{"stringValue":"Nope"}}}' "$T3")
+check "sec1 tripLeader cannot create event in sec2" 403 "$R"
+
+R=$(user_patch "sections/sec2/events/evt-sec2/registrations/$ID5" "$(reg "$ID5" approved)" "$T3")
+check "sec1 tripLeader cannot approve registration in sec2" 403 "$R"
+
+R=$(user_patch "sections/sec1" '{"fields":{"id":{"stringValue":"sec1"},"name":{"stringValue":"Leader Edit"}}}' "$T3")
+check "tripLeader cannot update section doc" 403 "$R"
+
+R=$(user_patch "sections/sec1/members/$ID5" "$(member_doc "$ID5" sec1 tripLeader)" "$T3")
+check "tripLeader cannot promote member in sec1" 403 "$R"
+
+# Section manager in sec1 (T1) cannot update sec2 or manage sec2 members.
+R=$(user_patch "sections/sec2" '{"fields":{"id":{"stringValue":"sec2"},"name":{"stringValue":"Cross-Section Edit"}}}' "$T1")
+check "sec1 sectionManager cannot update sec2" 403 "$R"
+
+R=$(user_patch "sections/sec2/members/$ID5" "$(member_doc "$ID5" sec2 tripLeader)" "$T1")
+check "sec1 sectionManager cannot change member role in sec2" 403 "$R"
+
 echo "----"
 echo "passed=$pass failed=$fail"
 [ "$fail" -eq 0 ]

@@ -176,8 +176,11 @@ adb install build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
 ## Admin CLI
 
 `packages/aclub_admin` seeds sample sections, users, events, and templates and
-manages templates. Admin claims are set with the Admin SDK; see
-`packages/aclub_admin/bin/claims.dart` and `docs/security.md`.
+manages the markdown templates in `content/templates` (`templates list`,
+`import`, `export`, and `delete`). See
+[`packages/aclub_admin/README.md`](../packages/aclub_admin/README.md) for the
+file format and the import/prune workflow. Admin claims are set with the Admin
+SDK; see `packages/aclub_admin/bin/claims.dart` and `docs/security.md`.
 
 ## Troubleshooting
 

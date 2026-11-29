@@ -62,6 +62,20 @@ firebase emulators:exec --only firestore,auth \
 See [docs/development.md](docs/development.md) for prerequisites, Android port
 forwarding, deployment, and troubleshooting.
 
+## Templates
+
+Event templates are markdown files with YAML front matter in
+`content/templates/<language>/`. Load them into the emulator (or production with
+`--prod`) using the admin CLI:
+
+```bash
+(cd packages/aclub_admin && dart run bin/admin.dart templates import --dry-run)
+(cd packages/aclub_admin && dart run bin/admin.dart templates import)
+```
+
+See [packages/aclub_admin/README.md](packages/aclub_admin/README.md) for the file
+format, `templates list`/`export`/`delete`, and the `--prune` workflow.
+
 ## Documentation
 
 | Document | Contents |
@@ -114,3 +128,16 @@ most relevant limitations are:
 - event write rules are section-scoped, not event-scoped;
 - email notifications and preference batching are not implemented;
 - event capacity is enforced in the UI, not in security rules.
+
+
+
+## Features TODO:
+
+- Use mailpit for testing smtp email for events.
+
+## Rules & Security Review
+
+- [x] Add Firestore rule to check that the user making a request is actually a member of the section they are trying to perform an action in.
+- [x] Add Firestore rule to check that the trip leader is actually a trip leader in the section they are trying to perform an action in.
+- [x] Add Firestore rule to check that the section manager is actually a section manager in the section they are trying to perform an action in.
+
