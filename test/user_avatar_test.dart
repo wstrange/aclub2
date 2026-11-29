@@ -1,7 +1,7 @@
 import 'package:aclub2/widgets/user_avatar.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   group('UserAvatar Widget', () {

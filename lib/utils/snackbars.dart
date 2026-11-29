@@ -2,7 +2,7 @@
 // error copy (Firestore exceptions include codes/details worth copying into a
 // bug report), and floating behavior keeps long messages off the system
 // gesture/edge areas.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Shows a floating snackbar with padded, selectable [message] text.
 void showFloatingSnackBar(BuildContext context, String message) {

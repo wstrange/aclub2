@@ -7,8 +7,8 @@ import 'package:firebase_auth/firebase_auth.dart' hide EmailAuthProvider;
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:logging/logging.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:bloc_signals_flutter/bloc_signals_flutter.dart';
 
