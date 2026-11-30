@@ -108,6 +108,32 @@ flutter run -d macos
 flutter run -d <android-device-id>
 ```
 
+### macOS code signing
+
+The Runner target uses automatic signing with the team configured in
+`macos/Runner.xcodeproj` (`DEVELOPMENT_TEAM`) and the bundle ID from
+`macos/Runner/Configs/AppInfo.xcconfig`. `flutter run -d macos` calls
+`xcodebuild` without `-allowProvisioningUpdates`, so on a machine that has no
+cached provisioning profile it fails with:
+
+```
+No profiles for 'com.aclub.ui' were found: Xcode couldn't find any Mac App
+Development provisioning profiles matching 'com.aclub.ui'. Automatic signing
+is disabled and unable to generate a profile.
+```
+
+Generate the profile once (or renew it after it expires) with:
+
+```bash
+xcodebuild -workspace macos/Runner.xcworkspace -scheme Runner \
+  -configuration Debug -destination 'platform=macOS' \
+  -allowProvisioningUpdates build
+```
+
+Personal Team profiles expire after 7 days; a paid team lasts longer. Opening
+`macos/Runner.xcworkspace` in Xcode and building once also refreshes the
+profile.
+
 ## Tests and analysis
 
 ```bash
