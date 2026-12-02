@@ -59,4 +59,14 @@ if lsof -ti :8080,9099,4000,5001 2>/dev/null | grep -q .; then
   lsof -ti :8080,9099,4000,5001 | xargs kill 2>/dev/null || true
 fi
 
+# Stop Mailpit if this project started it.
+if [ -f ./tmp/mailpit.pid ]; then
+  MAILPIT_PID=$(cat ./tmp/mailpit.pid)
+  if kill -0 "$MAILPIT_PID" 2>/dev/null; then
+    echo "Stopping Mailpit (PID $MAILPIT_PID)..."
+    kill "$MAILPIT_PID" 2>/dev/null || true
+  fi
+  rm -f ./tmp/mailpit.pid
+fi
+
 echo "Emulator stopped."

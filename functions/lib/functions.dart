@@ -4,10 +4,13 @@ import 'dart:io';
 
 import 'package:firebase_functions/firebase_functions.dart';
 
+import 'src/environment.dart';
 import 'src/event_handlers.dart';
 import 'src/https_handlers.dart';
 import 'src/registration_handlers.dart';
 
+export 'src/email_sender.dart';
+export 'src/environment.dart';
 export 'src/event_handlers.dart';
 export 'src/https_handlers.dart';
 export 'src/notification_dispatcher.dart';
@@ -15,11 +18,7 @@ export 'src/registration_handlers.dart';
 export 'src/registration_transitions.dart';
 
 /// Whether functions are currently running within a Firebase Emulator environment.
-bool get isFirebaseEmulator =>
-    Platform.environment['FUNCTIONS_EMULATOR'] == 'true' ||
-    Platform.environment.containsKey('FIRESTORE_EMULATOR_HOST') ||
-    Platform.environment.containsKey('FIREBASE_EMULATOR_HUB') ||
-    Platform.environment.containsKey('FIREBASE_AUTH_EMULATOR_HOST');
+bool get isFirebaseEmulator => isFirebaseEmulatorEnvironment(Platform.environment);
 
 /// Registers all Cloud Functions (HTTPS endpoints and emulator background triggers).
 ///

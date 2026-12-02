@@ -6,6 +6,8 @@ import 'package:shared_models/shared_models.dart';
 import 'package:firebase_functions/logger.dart' as logger;
 import 'package:google_cloud_firestore/google_cloud_firestore.dart' show FieldValue;
 
+import 'email_sender.dart';
+
 /// FCM error codes that mean a token can never be used again and should be
 /// removed from the recipient's profile.
 const _invalidTokenCodes = {
@@ -13,8 +15,29 @@ const _invalidTokenCodes = {
   'messaging/registration-token-not-registered',
 };
 
-/// Sends a notification to a single user via in-app and FCM push channels,
-/// respecting the user's [NotificationPreferences].
+/// Whether [profile] has opted in to email notifications and has a usable
+/// address on file.
+bool wantsEmailNotifications(UserProfile profile) {
+  final email = profile.email?.trim();
+  return profile.notificationPreferences.emailEnabled && email != null && email.isNotEmpty;
+}
+
+/// The channels a notification will be delivered on for [profile].
+///
+/// Push is only listed when the profile actually has device tokens, and email
+/// only when the profile has an address, so the stored `channels` list reflects
+/// what was attempted rather than what is merely enabled.
+List<String> notificationChannelsFor(UserProfile profile) => <String>[
+      if (profile.notificationPreferences.inAppEnabled) 'inApp',
+      if (profile.notificationPreferences.pushEnabled && profile.fcmTokens.isNotEmpty) 'push',
+      if (wantsEmailNotifications(profile)) 'email',
+    ];
+
+/// Sends a notification to a single user via in-app, FCM push and email
+/// channels, respecting the user's [NotificationPreferences].
+///
+/// [emailSender] is injected by tests; when omitted an [SmtpEmailSender] is
+/// used if email is configured for the current environment.
 Future<void> sendNotificationToUser({
   required Firebase firebase,
   required String userId,
@@ -24,6 +47,7 @@ Future<void> sendNotificationToUser({
   required String type,
   required String sectionId,
   required String eventId,
+  EmailSender? emailSender,
 }) async {
   final firestore = firebase.adminApp.firestore();
 
@@ -39,10 +63,9 @@ Future<void> sendNotificationToUser({
   }
 
   final prefs = profile.notificationPreferences;
-  final channels = <String>[];
+  final channels = notificationChannelsFor(profile);
 
   if (prefs.inAppEnabled) {
-    channels.add('inApp');
     final ref = firestore.collection('notifications').doc();
     final notification = NotificationModel(
       id: ref.id,
@@ -50,7 +73,7 @@ Future<void> sendNotificationToUser({
       title: title,
       message: message,
       link: link,
-      channels: const ['inApp'],
+      channels: channels,
       isRead: false,
       relatedEventId: eventId,
       relatedSectionId: sectionId,
@@ -61,7 +84,6 @@ Future<void> sendNotificationToUser({
   }
 
   if (prefs.pushEnabled && profile.fcmTokens.isNotEmpty) {
-    channels.add('push');
     final data = <String, String>{'type': type, 'sectionId': sectionId, 'eventId': eventId, 'link': link};
 
     if (Platform.environment['FUNCTIONS_EMULATOR'] == 'true') {
@@ -96,6 +118,61 @@ Future<void> sendNotificationToUser({
       }
     }
   }
+
+  final recipientEmail = profile.email?.trim();
+  if (recipientEmail != null && wantsEmailNotifications(profile)) {
+    await _sendEmailTo(
+      emailSender: emailSender,
+      to: recipientEmail,
+      title: title,
+      message: message,
+      link: link,
+      userId: userId,
+      type: type,
+    );
+  }
+}
+
+EmailSender? _createDefaultEmailSender(EmailConfig config, {bool persistent = false}) {
+  if (!config.enabled) return null;
+  return RetryingEmailSender(
+    SmtpEmailSender(config, persistent: persistent),
+    onRetry: (error, attempt, delay) {
+      logger.info('Email send attempt $attempt failed ($error); retrying in ${delay.inMilliseconds}ms.');
+    },
+  );
+}
+
+/// Sends one notification email, logging and swallowing transport failures so
+/// a misconfigured or unreachable relay cannot fail the surrounding function.
+Future<void> _sendEmailTo({
+  required EmailSender? emailSender,
+  EmailConfig? emailConfig,
+  required String to,
+  required String title,
+  required String message,
+  required String link,
+  required String userId,
+  required String type,
+}) async {
+  final config = emailConfig ?? EmailConfig.fromEnvironment();
+  final sender = emailSender ?? _createDefaultEmailSender(config);
+
+  if (sender == null) {
+    logger.info('Email delivery is not configured; skipping email for user $userId (type=$type).');
+    return;
+  }
+
+  final email = composeNotificationEmail(title: title, message: message, link: link, appBaseUrl: config.appBaseUrl);
+
+  try {
+    await sender.send(
+      EmailMessage(to: to, subject: email.subject, textBody: email.textBody, htmlBody: email.htmlBody),
+    );
+    logger.info('Email notification sent to $to for user $userId (type=$type).');
+  } catch (error, stackTrace) {
+    logger.error('Failed to email $to for user $userId (type=$type): $error\n$stackTrace');
+  }
 }
 
 /// Notifies all interested members of [sectionId] that a new event is available.
@@ -107,6 +184,7 @@ Future<void> notifySectionMembersOfEvent({
   required String title,
   required String message,
   required String type,
+  EmailSender? emailSender,
 }) async {
   final firestore = firebase.adminApp.firestore();
   final link = '/events/$eventId';
@@ -131,6 +209,7 @@ Future<void> notifySectionMembersOfEvent({
     }
 
     final inAppRecipients = <String>[];
+    final emailRecipients = <String, String>{};
     final membersQuery = await firestore.collection('sections/$sectionId/members').get();
     for (final member in membersQuery.docs) {
       final profileDoc = await firestore.doc('users/${member.id}').get();
@@ -150,6 +229,11 @@ Future<void> notifySectionMembersOfEvent({
       if (prefs.inAppEnabled) {
         inAppRecipients.add(member.id);
       }
+
+      final email = profile.email?.trim();
+      if (email != null && wantsEmailNotifications(profile)) {
+        emailRecipients[member.id] = email;
+      }
     }
 
     // In-app notifications
@@ -161,7 +245,10 @@ Future<void> notifySectionMembersOfEvent({
         title: title,
         message: message,
         link: link,
-        channels: const ['inApp'],
+        channels: [
+          'inApp',
+          if (emailRecipients.containsKey(userId)) 'email',
+        ],
         isRead: false,
         relatedEventId: eventId,
         relatedSectionId: sectionId,
@@ -171,6 +258,34 @@ Future<void> notifySectionMembersOfEvent({
     }
     if (inAppRecipients.isNotEmpty) {
       logger.info('In-app notifications written for ${inAppRecipients.length} member(s).');
+    }
+
+    // Email notifications. Delivery failures are logged per recipient so one
+    // bad address cannot stop the rest of the section. When using the default
+    // SMTP sender, reuse one persistent connection across the batch.
+    if (emailRecipients.isNotEmpty) {
+      final config = EmailConfig.fromEnvironment();
+      final createdSender = emailSender == null ? _createDefaultEmailSender(config, persistent: true) : null;
+      final effectiveSender = emailSender ?? createdSender;
+      try {
+        for (final entry in emailRecipients.entries) {
+          await _sendEmailTo(
+            emailSender: effectiveSender,
+            emailConfig: config,
+            to: entry.value,
+            title: title,
+            message: message,
+            link: link,
+            userId: entry.key,
+            type: type,
+          );
+        }
+      } finally {
+        if (createdSender is ClosableEmailSender) {
+          await createdSender.close();
+        }
+      }
+      logger.info('Email notifications attempted for ${emailRecipients.length} member(s).');
     }
   } catch (error, stackTrace) {
     logger.error('Failed to notify section members for event $eventId: $error\n$stackTrace');

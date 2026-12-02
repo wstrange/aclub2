@@ -76,6 +76,18 @@ Start the suite with data import/export:
 Emulator ports: Auth `9099`, Firestore `8080`, Functions `5001`, Storage
 `9199`, UI `4000`.
 
+`./em` also starts [Mailpit](https://mailpit.axllent.org/) when it is
+installed, so notification emails are caught locally. Run it by hand if you
+start the emulators another way:
+
+```bash
+mailpit   # SMTP 127.0.0.1:1025, inbox at http://localhost:8025
+```
+
+The functions default to that relay inside the emulator. See
+[notifications.md](notifications.md#email-delivery) for the `SMTP_*`
+environment variables and production defaults.
+
 ### Android device / emulator
 
 Debug builds resolve the emulator host automatically: `10.0.2.2` on the
