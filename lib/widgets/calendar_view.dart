@@ -254,7 +254,7 @@ class const CalendarView({super.key, required this.sectionId, this.userId, this.
                                 ? Text(event.description!, maxLines: 2, overflow: TextOverflow.ellipsis)
                                 : null,
                             trailing: Chip(
-                              label: Text(hasEnded ? 'Ended' : event.type.name, style: const TextStyle(fontSize: 11)),
+                              label: Text(hasEnded ? 'Ended' : event.type.displayName, style: const TextStyle(fontSize: 11)),
                               padding: EdgeInsets.zero,
                             ),
                             onTap: onEventTap != null ? () => onEventTap!(event) : null,

@@ -49,6 +49,9 @@ String _formatDateTimeRange(DateTime start, DateTime end) {
   return '${_formatDateTime(start)} – $endText';
 }
 
+/// Management actions collected in the event details app-bar overflow menu.
+enum _EventAdminAction() { exportRoster, edit, copy, delete }
+
 /// Read-only page showing full details for an [Event].
 /// Edit functionality is reached from here, not from the calendar.
 class const EventDetailPage({super.key, required this.sectionId, required this.eventId}) extends HookWidget {
@@ -199,20 +202,65 @@ class const _EventDetailView({required this.sectionId, required this.event}) ext
       appBar: AppBar(
         title: const Text('Event Details'),
         actions: [
-          if (canManage) ...[
-            IconButton(
-              icon: const Icon(Icons.groups_outlined),
-              tooltip: 'Export Roster',
-              onPressed: () => showRosterExportSheet(context, event),
+          // Management actions are tucked behind an overflow menu so the app
+          // bar stays uncluttered; only managers (admins, section managers and
+          // trip leaders) see it.
+          if (canManage)
+            PopupMenuButton<_EventAdminAction>(
+              tooltip: 'Event actions',
+              icon: const Icon(Icons.more_vert),
+              onSelected: (action) {
+                switch (action) {
+                  case _EventAdminAction.exportRoster:
+                    showRosterExportSheet(context, event);
+                  case _EventAdminAction.edit:
+                    openEdit();
+                  case _EventAdminAction.copy:
+                    copyEvent();
+                  case _EventAdminAction.delete:
+                    deleteEvent();
+                }
+              },
+              itemBuilder: (menuContext) => [
+                const PopupMenuItem(
+                  value: _EventAdminAction.exportRoster,
+                  child: ListTile(
+                    leading: Icon(Icons.groups_outlined),
+                    title: Text('Export Roster'),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: _EventAdminAction.edit,
+                  child: ListTile(
+                    leading: Icon(Icons.edit_outlined),
+                    title: Text('Edit Event'),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: _EventAdminAction.copy,
+                  child: ListTile(
+                    leading: Icon(Icons.copy_all_outlined),
+                    title: Text('Copy Event'),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                  ),
+                ),
+                const PopupMenuDivider(),
+                PopupMenuItem(
+                  value: _EventAdminAction.delete,
+                  child: ListTile(
+                    leading: Icon(Icons.delete_outline, color: Theme.of(menuContext).colorScheme.error),
+                    title: Text('Delete Event', style: TextStyle(color: Theme.of(menuContext).colorScheme.error)),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                  ),
+                ),
+              ],
             ),
-            IconButton(icon: const Icon(Icons.edit_outlined), tooltip: 'Edit Event', onPressed: openEdit),
-            IconButton(icon: const Icon(Icons.copy_all_outlined), tooltip: 'Copy Event', onPressed: copyEvent),
-            IconButton(
-              icon: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error),
-              tooltip: 'Delete Event',
-              onPressed: deleteEvent,
-            ),
-          ],
         ],
       ),
       body: SafeArea(
@@ -233,10 +281,12 @@ class const _EventDetailView({required this.sectionId, required this.event}) ext
               ],
             ),
             const SizedBox(height: 8),
+            _detailValue(context, _formatDateTimeRange(event.startDate, event.endDate), icon: Icons.event_outlined),
+            const SizedBox(height: 8),
             Wrap(
               spacing: 8,
               children: [
-                Chip(label: Text(event.type.name)),
+                Chip(label: Text(event.type.displayName)),
                 if (event.difficulty != Difficulty.moderate) Chip(label: Text(event.difficulty.name)),
                 if (event.requiresApproval) const Chip(label: Text('Approval required')),
               ],
@@ -247,8 +297,6 @@ class const _EventDetailView({required this.sectionId, required this.event}) ext
               const SizedBox(height: 16),
             ],
             _RegistrationSection(event: event),
-            _sectionHeader('Schedule'),
-            _detailValue(context, _formatDateTimeRange(event.startDate, event.endDate), icon: Icons.event_outlined),
 
             if (event.location != null) ...[
               _sectionHeader('Location'),

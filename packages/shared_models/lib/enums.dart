@@ -16,6 +16,22 @@ enum SectionRole { sectionManager, tripLeader, member }
 /// The category / activity type of an event.
 enum EventType { rock, trailRun, hike, climb, alpineSki, skiMountaineering, snowshoe, social, presentation }
 
+/// Human-friendly labels for [EventType] values, e.g. "Ski Mountaineering"
+/// instead of the raw `skiMountaineering` serialised name.
+extension EventTypeDisplay on EventType {
+  String get displayName => switch (this) {
+    EventType.rock => 'Rock',
+    EventType.trailRun => 'Trail Run',
+    EventType.hike => 'Hike',
+    EventType.climb => 'Climb',
+    EventType.alpineSki => 'Alpine Ski',
+    EventType.skiMountaineering => 'Ski Mountaineering',
+    EventType.snowshoe => 'Snowshoe',
+    EventType.social => 'Social',
+    EventType.presentation => 'Presentation',
+  };
+}
+
 /// Lifecycle state of an event.
 enum EventStatus { draft, published }
 

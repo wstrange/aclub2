@@ -396,7 +396,7 @@ class const _EventRow({required this.event, required this.dayDate, required this
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
-                      hasEnded ? 'Ended' : event.type.name,
+                      hasEnded ? 'Ended' : event.type.displayName,
                       style: TextStyle(fontSize: 10, color: colorScheme.onSurfaceVariant, fontWeight: FontWeight.w500),
                     ),
                   ),

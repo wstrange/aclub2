@@ -370,7 +370,7 @@ class const _EventEditForm({required this.sectionId, required this.initialEvent,
                       initialValue: type.value,
                       isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Type', border: OutlineInputBorder()),
-                      items: EventType.values.map((t) => DropdownMenuItem(value: t, child: Text(t.name))).toList(),
+                      items: EventType.values.map((t) => DropdownMenuItem(value: t, child: Text(t.displayName))).toList(),
                       onChanged: (val) {
                         if (val != null) type.value = val;
                       },
