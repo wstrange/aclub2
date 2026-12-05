@@ -5,12 +5,25 @@ lsof -ti :8080 | xargs kill  2>/dev/null || true
 # This configures the android usb device / emulator to forward ports 8080 and 9099 to the host machine
 
 # Start Mailpit so notification emails are caught locally (SMTP 1025, UI 8025).
-# Skipped when Mailpit is not installed or its SMTP port is already taken.
-if command -v mailpit >/dev/null 2>&1 && ! lsof -ti :1025 >/dev/null 2>&1; then
+# Only skip when something is actually *listening* on 1025; a plain `lsof -i
+# :1025` also matches unrelated outbound connections to port 1025 and would
+# wrongly suppress Mailpit.
+if ! command -v mailpit >/dev/null 2>&1; then
+  echo "Mailpit not installed; skipping local email catcher. Install with: brew install mailpit"
+elif lsof -nP -iTCP:1025 -sTCP:LISTEN -t >/dev/null 2>&1; then
+  echo "SMTP port 1025 is already in use; not starting Mailpit."
+else
   mkdir -p ./tmp
-  mailpit --smtp 127.0.0.1:1025 --listen 127.0.0.1:8025 >/dev/null 2>&1 &
-  echo $! > ./tmp/mailpit.pid
-  echo "Mailpit started: http://localhost:8025"
+  mailpit --smtp 127.0.0.1:1025 --listen 127.0.0.1:8025 >./tmp/mailpit.log 2>&1 &
+  MAILPIT_PID=$!
+  echo "$MAILPIT_PID" > ./tmp/mailpit.pid
+  sleep 0.5
+  if kill -0 "$MAILPIT_PID" 2>/dev/null; then
+    echo "Mailpit started: http://localhost:8025 (SMTP 127.0.0.1:1025)"
+  else
+    echo "Failed to start Mailpit; see ./tmp/mailpit.log"
+    rm -f ./tmp/mailpit.pid
+  fi
 fi
 
 firebase emulators:start --import=./tmp/ --export-on-exit
