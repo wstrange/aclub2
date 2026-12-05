@@ -19,7 +19,26 @@ import '../widgets/calendar_common.dart';
 import '../widgets/external_link.dart';
 import '../widgets/member_search_bar.dart';
 import '../widgets/roster_export.dart';
-import '../widgets/user_display.dart' show UserChip, resolveUserDisplay;
+import '../widgets/user_avatar.dart';
+import '../widgets/user_display.dart' show UserChip, resolveUserDisplay, resolveUserDisplayName;
+
+/// Builds a [UserAvatar] for [userId] using [profile] when resolved, falling
+/// back to initials derived from the display name or `?`.
+Widget _buildEventUserAvatar(String userId, UserProfile? profile, {double radius = 16}) {
+  final name = resolveUserDisplayName(userId, profile).trim();
+  final parts = name.isEmpty || name == 'Unknown user'
+      ? const <String>[]
+      : name.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+  final String initials;
+  if (parts.length >= 2) {
+    initials = '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  } else if (parts.isNotEmpty) {
+    initials = parts.first.substring(0, parts.first.length >= 2 ? 2 : 1).toUpperCase();
+  } else {
+    initials = '?';
+  }
+  return UserAvatar(photoUrl: profile?.photoUrl, initials: initials, radius: radius);
+}
 
 final _log = Logger('EventDetailPage');
 
@@ -263,10 +282,19 @@ class const _EventDetailView({required this.sectionId, required this.event}) ext
             ),
         ],
       ),
+      // Keep Register/Withdraw reachable regardless of scroll position.
+      bottomNavigationBar: _RegistrationActionBar(event: event),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            // Managers get a quiet banner instead of a status pill in the
+            // title row, so they know at a glance they're in the organizer
+            // view without competing with the event title.
+            if (canManage) ...[
+              _organizerBanner(context, event.status),
+              const SizedBox(height: 12),
+            ],
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -276,8 +304,13 @@ class const _EventDetailView({required this.sectionId, required this.event}) ext
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
                   ),
                 ),
-                const SizedBox(width: 12),
-                if (event.status == EventStatus.draft) const DraftBadge() else const Chip(label: Text('Live')),
+                if (!canManage) ...[
+                  const SizedBox(width: 12),
+                  if (event.status == EventStatus.draft)
+                    const DraftBadge()
+                  else
+                    const Chip(label: Text('Published')),
+                ],
               ],
             ),
             const SizedBox(height: 8),
@@ -293,7 +326,7 @@ class const _EventDetailView({required this.sectionId, required this.event}) ext
             ),
             const SizedBox(height: 16),
             if (event.description != null && event.description!.isNotEmpty) ...[
-              MarkdownBody(data: event.description!),
+              MarkdownBody(data: event.description!, styleSheet: _descriptionStyleSheet(context)),
               const SizedBox(height: 16),
             ],
             _RegistrationSection(event: event),
@@ -315,6 +348,42 @@ class const _EventDetailView({required this.sectionId, required this.event}) ext
             const SizedBox(height: 24),
           ],
         ),
+      ),
+    );
+  }
+
+  /// Description headings sit below the event title in the hierarchy, so cap
+  /// them a size or two smaller than the markdown defaults. Only the heading
+  /// styles are provided; [MarkdownBody] merges them over its defaults.
+  MarkdownStyleSheet _descriptionStyleSheet(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return MarkdownStyleSheet(
+      h1: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+      h2: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+      h3: textTheme.bodySmall?.copyWith(fontWeight: FontWeight.bold),
+    );
+  }
+
+  Widget _organizerBanner(BuildContext context, EventStatus status) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final statusLabel = status == EventStatus.draft ? 'Draft' : 'Published';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.admin_panel_settings_outlined, size: 16, color: colorScheme.onSurfaceVariant),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Organizer View · Status: $statusLabel',
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -489,11 +558,19 @@ class const _LeadershipSection({required this.sectionId, required this.event}) e
                 child: Text('Created by', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
               ),
               Expanded(
-                child: UserChip(
-                  userId: event.creatorId,
-                  profile: profiles.value[event.creatorId],
-                  profileResolved: profilesResolved.value,
-                  style: const TextStyle(fontSize: 14),
+                child: Row(
+                  children: [
+                    _buildEventUserAvatar(event.creatorId, profiles.value[event.creatorId], radius: 13),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: UserChip(
+                        userId: event.creatorId,
+                        profile: profiles.value[event.creatorId],
+                        profileResolved: profilesResolved.value,
+                        style: const TextStyle(fontSize: 14),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -519,7 +596,7 @@ class const _LeadershipSection({required this.sectionId, required this.event}) e
                               padding: const EdgeInsets.symmetric(vertical: 2),
                               child: Row(
                                 children: [
-                                  const Icon(Icons.emoji_people_outlined, size: 18),
+                                  _buildEventUserAvatar(leaderId, profiles.value[leaderId], radius: 13),
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: UserChip(
@@ -661,88 +738,6 @@ class const _RegistrationSection({required this.event}) extends HookWidget {
       );
     }
 
-    Future<void> withdraw() async {
-      final uid = currentUid;
-      if (uid == null) return;
-      final cubit = context.read<EventDetailsCubit>();
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Withdraw from event?'),
-          content: const Text('You will no longer be registered for this event.'),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('Cancel')),
-            TextButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: const Text('Withdraw')),
-          ],
-        ),
-      );
-      if (confirmed != true) return;
-      isSaving.value = true;
-      try {
-        await cubit.withdrawRegistration(uid, withdrawnByUserId: uid);
-        if (context.mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(const SnackBar(content: Text('You have withdrawn from the event.')));
-        }
-      } catch (e) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to withdraw: $e')));
-        }
-      } finally {
-        isSaving.value = false;
-      }
-    }
-
-    Future<void> register() async {
-      if (hasEnded) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('This event has already ended.')));
-        return;
-      }
-      if (currentUid == null) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sign in to register.')));
-        return;
-      }
-
-      final RegistrationStatus status;
-      if (event.requiresApproval) {
-        status = hasSpace ? RegistrationStatus.pending : RegistrationStatus.waitlisted;
-      } else {
-        if (!hasSpace) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('This event is full.')));
-          return;
-        }
-        status = RegistrationStatus.approved;
-      }
-
-      final now = DateTime.now();
-      final registration = Registration(
-        id: currentUid,
-        userId: currentUid,
-        status: status,
-        registeredAt: now,
-        updatedAt: now,
-      );
-
-      isSaving.value = true;
-      try {
-        await context.read<EventDetailsCubit>().register(registration);
-        if (context.mounted) {
-          final message = switch (status) {
-            RegistrationStatus.waitlisted => 'You are on the waitlist.',
-            RegistrationStatus.pending => 'Registration pending approval.',
-            _ => 'Registered successfully.',
-          };
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
-        }
-      } catch (e) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to register: $e')));
-        }
-      } finally {
-        isSaving.value = false;
-      }
-    }
-
     Future<void> addParticipant(String userId, RegistrationStatus status) async {
       if (status == RegistrationStatus.approved && !hasSpace) {
         if (context.mounted) {
@@ -824,7 +819,6 @@ class const _RegistrationSection({required this.event}) extends HookWidget {
     final pending = view.pending;
     final approved = view.approved;
     final statusLabel = view.statusLabel;
-    final canRegister = view.canRegister;
     final manageable = view.manageable;
     final participantIds = registrations.map((registration) => registration.userId).toSet().toList();
     final participantProfiles = useState<Map<String, UserProfile>>({});
@@ -875,6 +869,8 @@ class const _RegistrationSection({required this.event}) extends HookWidget {
               ),
               const SizedBox(width: 8),
             ],
+            _buildEventUserAvatar(registration.userId, profile, radius: 16),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -988,19 +984,7 @@ class const _RegistrationSection({required this.event}) extends HookWidget {
                 padding: EdgeInsets.only(top: 8),
                 child: Center(child: CircularProgressIndicator()),
               ),
-            if (canRegister) ...[
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                height: 44,
-                child: FilledButton(
-                  onPressed: isSaving.value ? null : register,
-                  child: isSaving.value
-                      ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Text('Register'),
-                ),
-              ),
-            ] else if (hasEnded &&
+            if (hasEnded &&
                 (myRegistration == null || myRegistration.status == RegistrationStatus.withdrawn)) ...[
               const SizedBox(height: 12),
               Row(
@@ -1015,19 +999,6 @@ class const _RegistrationSection({required this.event}) extends HookWidget {
                     ),
                   ),
                 ],
-              ),
-            ] else if (myRegistration != null && myRegistration.status != RegistrationStatus.withdrawn) ...[
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                height: 44,
-                child: OutlinedButton.icon(
-                  onPressed: isSaving.value ? null : withdraw,
-                  icon: const Icon(Icons.person_remove_outlined, size: 20),
-                  label: isSaving.value
-                      ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Text('Withdraw'),
-                ),
               ),
             ],
             if (canManage) ...[
@@ -1085,6 +1056,138 @@ class const _RegistrationSection({required this.event}) extends HookWidget {
               ],
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _RegistrationActionBar
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Sticky bottom bar holding the signed-in member's primary registration
+/// action, so Register/Withdraw stays reachable however long the event
+/// description is. Renders nothing when no action is available.
+class const _RegistrationActionBar({required this.event}) extends HookWidget {
+  final Event event;
+
+  @override
+  Widget build(BuildContext context) {
+    final eventDetails = context.value<EventDetailsCubit, EventDetailsState>();
+    if (eventDetails.isRegistrationsLoading) return const SizedBox.shrink();
+
+    final currentUid = FirebaseAuth.instance.currentUser?.uid;
+    final view = RegistrationView.from(event: event, details: eventDetails, currentUid: currentUid);
+    final myRegistration = view.myRegistration;
+    final isSaving = useState(false);
+
+    final canWithdraw = myRegistration != null && myRegistration.status != RegistrationStatus.withdrawn;
+    if (!view.canRegister && !canWithdraw) return const SizedBox.shrink();
+
+    Future<void> register() async {
+      if (currentUid == null) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sign in to register.')));
+        return;
+      }
+
+      final RegistrationStatus status;
+      if (event.requiresApproval) {
+        status = view.hasSpace ? RegistrationStatus.pending : RegistrationStatus.waitlisted;
+      } else {
+        if (!view.hasSpace) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('This event is full.')));
+          return;
+        }
+        status = RegistrationStatus.approved;
+      }
+
+      final now = DateTime.now();
+      final registration = Registration(
+        id: currentUid,
+        userId: currentUid,
+        status: status,
+        registeredAt: now,
+        updatedAt: now,
+      );
+
+      isSaving.value = true;
+      try {
+        await context.read<EventDetailsCubit>().register(registration);
+        if (context.mounted) {
+          final message = switch (status) {
+            RegistrationStatus.waitlisted => 'You are on the waitlist.',
+            RegistrationStatus.pending => 'Registration pending approval.',
+            _ => 'Registered successfully.',
+          };
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+        }
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to register: $e')));
+        }
+      } finally {
+        isSaving.value = false;
+      }
+    }
+
+    Future<void> withdraw() async {
+      final uid = currentUid;
+      if (uid == null) return;
+      final cubit = context.read<EventDetailsCubit>();
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Withdraw from event?'),
+          content: const Text('You will no longer be registered for this event.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: const Text('Withdraw')),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+      isSaving.value = true;
+      try {
+        await cubit.withdrawRegistration(uid, withdrawnByUserId: uid);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('You have withdrawn from the event.')));
+        }
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to withdraw: $e')));
+        }
+      } finally {
+        isSaving.value = false;
+      }
+    }
+
+    final colorScheme = Theme.of(context).colorScheme;
+    Widget progress(Color color) =>
+        SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: color));
+
+    return Material(
+      elevation: 8,
+      color: colorScheme.surface,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          child: SizedBox(
+            height: 48,
+            width: double.infinity,
+            child: view.canRegister
+                ? FilledButton(
+                    onPressed: isSaving.value ? null : register,
+                    child: isSaving.value ? progress(colorScheme.onPrimary) : const Text('Register'),
+                  )
+                : OutlinedButton.icon(
+                    onPressed: isSaving.value ? null : withdraw,
+                    icon: const Icon(Icons.person_remove_outlined, size: 20),
+                    label: isSaving.value ? progress(colorScheme.primary) : const Text('Withdraw'),
+                  ),
+          ),
         ),
       ),
     );
@@ -1173,7 +1276,7 @@ class const _AssignLeaderSheet({required this.sectionId, required this.excludedI
           itemBuilder: (context, index) {
             final member = filtered[index];
             return ListTile(
-              leading: const Icon(Icons.person_outline),
+              leading: _buildEventUserAvatar(member.id, profiles.value[member.id], radius: 20),
               // Plain text — no UserChip popover inside an action sheet.
               title: Text(displayFor(member), style: const TextStyle(fontSize: 14)),
               subtitle: Text(member.sectionRole.name),
