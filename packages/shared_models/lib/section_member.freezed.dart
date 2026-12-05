@@ -20,7 +20,8 @@ mixin _$SectionMember {
  String get id;/// The section this record belongs to.
  String get sectionId; SectionRole get sectionRole;/// Optional ID from an external membership management system.
  String? get externalSystemId;/// When the user joined this section.
-@TimestampConverter() DateTime get joinedAt;
+@TimestampConverter() DateTime get joinedAt;/// Normalized lowercase prefix tokens for directory search by name/email.
+ List<String> get searchTokens;
 /// Create a copy of SectionMember
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -34,20 +35,20 @@ $SectionMemberCopyWith<SectionMember> get copyWith => _$SectionMemberCopyWithImp
 @override
 bool operator ==(Object other) {
   final _this = this as SectionMember;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is SectionMember&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.sectionId, _this.sectionId) || other.sectionId == _this.sectionId)&&(identical(other.sectionRole, _this.sectionRole) || other.sectionRole == _this.sectionRole)&&(identical(other.externalSystemId, _this.externalSystemId) || other.externalSystemId == _this.externalSystemId)&&(identical(other.joinedAt, _this.joinedAt) || other.joinedAt == _this.joinedAt));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is SectionMember&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.sectionId, _this.sectionId) || other.sectionId == _this.sectionId)&&(identical(other.sectionRole, _this.sectionRole) || other.sectionRole == _this.sectionRole)&&(identical(other.externalSystemId, _this.externalSystemId) || other.externalSystemId == _this.externalSystemId)&&(identical(other.joinedAt, _this.joinedAt) || other.joinedAt == _this.joinedAt)&&const DeepCollectionEquality().equals(other.searchTokens, _this.searchTokens));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as SectionMember;
-  return Object.hash(runtimeType,_this.id,_this.sectionId,_this.sectionRole,_this.externalSystemId,_this.joinedAt);
+  return Object.hash(runtimeType,_this.id,_this.sectionId,_this.sectionRole,_this.externalSystemId,_this.joinedAt,const DeepCollectionEquality().hash(_this.searchTokens));
 }
 
 @override
 String toString() {
   final _this = this as SectionMember;
-  return 'SectionMember(id: ${_this.id}, sectionId: ${_this.sectionId}, sectionRole: ${_this.sectionRole}, externalSystemId: ${_this.externalSystemId}, joinedAt: ${_this.joinedAt})';
+  return 'SectionMember(id: ${_this.id}, sectionId: ${_this.sectionId}, sectionRole: ${_this.sectionRole}, externalSystemId: ${_this.externalSystemId}, joinedAt: ${_this.joinedAt}, searchTokens: ${_this.searchTokens})';
 }
 
 
@@ -58,7 +59,7 @@ abstract mixin class $SectionMemberCopyWith<$Res>  {
   factory $SectionMemberCopyWith(SectionMember value, $Res Function(SectionMember) _then) = _$SectionMemberCopyWithImpl;
 @useResult
 $Res call({
- String id, String sectionId, SectionRole sectionRole, String? externalSystemId,@TimestampConverter() DateTime joinedAt
+ String id, String sectionId, SectionRole sectionRole, String? externalSystemId,@TimestampConverter() DateTime joinedAt, List<String> searchTokens
 });
 
 
@@ -75,14 +76,15 @@ class _$SectionMemberCopyWithImpl<$Res>
 
 /// Create a copy of SectionMember
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? sectionId = null,Object? sectionRole = null,Object? externalSystemId = freezed,Object? joinedAt = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? sectionId = null,Object? sectionRole = null,Object? externalSystemId = freezed,Object? joinedAt = null,Object? searchTokens = null,}) {
   return _then(SectionMember(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,sectionId: null == sectionId ? _self.sectionId : sectionId // ignore: cast_nullable_to_non_nullable
 as String,sectionRole: null == sectionRole ? _self.sectionRole : sectionRole // ignore: cast_nullable_to_non_nullable
 as SectionRole,externalSystemId: freezed == externalSystemId ? _self.externalSystemId : externalSystemId // ignore: cast_nullable_to_non_nullable
 as String?,joinedAt: null == joinedAt ? _self.joinedAt : joinedAt // ignore: cast_nullable_to_non_nullable
-as DateTime,
+as DateTime,searchTokens: null == searchTokens ? _self.searchTokens : searchTokens // ignore: cast_nullable_to_non_nullable
+as List<String>,
   ));
 }
 
@@ -167,10 +169,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String sectionId,  SectionRole sectionRole,  String? externalSystemId, @TimestampConverter()  DateTime joinedAt)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String sectionId,  SectionRole sectionRole,  String? externalSystemId, @TimestampConverter()  DateTime joinedAt,  List<String> searchTokens)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _SectionMember() when $default != null:
-return $default(_that.id,_that.sectionId,_that.sectionRole,_that.externalSystemId,_that.joinedAt);case _:
+return $default(_that.id,_that.sectionId,_that.sectionRole,_that.externalSystemId,_that.joinedAt,_that.searchTokens);case _:
   return orElse();
 
 }
@@ -188,10 +190,10 @@ return $default(_that.id,_that.sectionId,_that.sectionRole,_that.externalSystemI
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String sectionId,  SectionRole sectionRole,  String? externalSystemId, @TimestampConverter()  DateTime joinedAt)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String sectionId,  SectionRole sectionRole,  String? externalSystemId, @TimestampConverter()  DateTime joinedAt,  List<String> searchTokens)  $default,) {final _that = this;
 switch (_that) {
 case _SectionMember():
-return $default(_that.id,_that.sectionId,_that.sectionRole,_that.externalSystemId,_that.joinedAt);case _:
+return $default(_that.id,_that.sectionId,_that.sectionRole,_that.externalSystemId,_that.joinedAt,_that.searchTokens);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -208,10 +210,10 @@ return $default(_that.id,_that.sectionId,_that.sectionRole,_that.externalSystemI
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String sectionId,  SectionRole sectionRole,  String? externalSystemId, @TimestampConverter()  DateTime joinedAt)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String sectionId,  SectionRole sectionRole,  String? externalSystemId, @TimestampConverter()  DateTime joinedAt,  List<String> searchTokens)?  $default,) {final _that = this;
 switch (_that) {
 case _SectionMember() when $default != null:
-return $default(_that.id,_that.sectionId,_that.sectionRole,_that.externalSystemId,_that.joinedAt);case _:
+return $default(_that.id,_that.sectionId,_that.sectionRole,_that.externalSystemId,_that.joinedAt,_that.searchTokens);case _:
   return null;
 
 }
@@ -223,7 +225,7 @@ return $default(_that.id,_that.sectionId,_that.sectionRole,_that.externalSystemI
 @JsonSerializable()
 
 class _SectionMember implements SectionMember {
-  const _SectionMember({required this.id, required this.sectionId, required this.sectionRole, this.externalSystemId, @TimestampConverter() required this.joinedAt});
+  const _SectionMember({required this.id, required this.sectionId, required this.sectionRole, this.externalSystemId, @TimestampConverter() required this.joinedAt,  List<String> searchTokens = const []}): _searchTokens = searchTokens;
   factory _SectionMember.fromJson(Map<String, dynamic> json) => _$SectionMemberFromJson(json);
 
 /// Firestore document ID — matches the Firebase Auth UID.
@@ -235,6 +237,15 @@ class _SectionMember implements SectionMember {
 @override final  String? externalSystemId;
 /// When the user joined this section.
 @override@TimestampConverter() final  DateTime joinedAt;
+/// Normalized lowercase prefix tokens for directory search by name/email.
+ final  List<String> _searchTokens;
+/// Normalized lowercase prefix tokens for directory search by name/email.
+@override@JsonKey() List<String> get searchTokens {
+  if (_searchTokens is EqualUnmodifiableListView) return _searchTokens;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_searchTokens);
+}
+
 
 /// Create a copy of SectionMember
 /// with the given fields replaced by the non-null parameter values.
@@ -249,18 +260,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _SectionMember&&(identical(other.id, id) || other.id == id)&&(identical(other.sectionId, sectionId) || other.sectionId == sectionId)&&(identical(other.sectionRole, sectionRole) || other.sectionRole == sectionRole)&&(identical(other.externalSystemId, externalSystemId) || other.externalSystemId == externalSystemId)&&(identical(other.joinedAt, joinedAt) || other.joinedAt == joinedAt));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _SectionMember&&(identical(other.id, id) || other.id == id)&&(identical(other.sectionId, sectionId) || other.sectionId == sectionId)&&(identical(other.sectionRole, sectionRole) || other.sectionRole == sectionRole)&&(identical(other.externalSystemId, externalSystemId) || other.externalSystemId == externalSystemId)&&(identical(other.joinedAt, joinedAt) || other.joinedAt == joinedAt)&&const DeepCollectionEquality().equals(other.searchTokens, _searchTokens));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,id,sectionId,sectionRole,externalSystemId,joinedAt);
+    return Object.hash(runtimeType,id,sectionId,sectionRole,externalSystemId,joinedAt,const DeepCollectionEquality().hash(_searchTokens));
 }
 
 @override
 String toString() {
-    return 'SectionMember(id: $id, sectionId: $sectionId, sectionRole: $sectionRole, externalSystemId: $externalSystemId, joinedAt: $joinedAt)';
+    return 'SectionMember(id: $id, sectionId: $sectionId, sectionRole: $sectionRole, externalSystemId: $externalSystemId, joinedAt: $joinedAt, searchTokens: $searchTokens)';
 }
 
 
@@ -271,7 +282,7 @@ abstract mixin class _$SectionMemberCopyWith<$Res> implements $SectionMemberCopy
   factory _$SectionMemberCopyWith(_SectionMember value, $Res Function(_SectionMember) _then) = __$SectionMemberCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String sectionId, SectionRole sectionRole, String? externalSystemId,@TimestampConverter() DateTime joinedAt
+ String id, String sectionId, SectionRole sectionRole, String? externalSystemId,@TimestampConverter() DateTime joinedAt, List<String> searchTokens
 });
 
 
@@ -288,14 +299,15 @@ class __$SectionMemberCopyWithImpl<$Res>
 
 /// Create a copy of SectionMember
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? sectionId = null,Object? sectionRole = null,Object? externalSystemId = freezed,Object? joinedAt = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? sectionId = null,Object? sectionRole = null,Object? externalSystemId = freezed,Object? joinedAt = null,Object? searchTokens = null,}) {
   return _then(_SectionMember(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,sectionId: null == sectionId ? _self.sectionId : sectionId // ignore: cast_nullable_to_non_nullable
 as String,sectionRole: null == sectionRole ? _self.sectionRole : sectionRole // ignore: cast_nullable_to_non_nullable
 as SectionRole,externalSystemId: freezed == externalSystemId ? _self.externalSystemId : externalSystemId // ignore: cast_nullable_to_non_nullable
 as String?,joinedAt: null == joinedAt ? _self.joinedAt : joinedAt // ignore: cast_nullable_to_non_nullable
-as DateTime,
+as DateTime,searchTokens: null == searchTokens ? _self._searchTokens : searchTokens // ignore: cast_nullable_to_non_nullable
+as List<String>,
   ));
 }
 

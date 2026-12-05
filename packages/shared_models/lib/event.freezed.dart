@@ -19,9 +19,10 @@ mixin _$Event {
 /// Firestore document ID.
  String get id;/// Denormalised section ID for cross-collection queries.
  String get sectionId; String get title;/// Markdown-formatted description. A template can be inserted here.
- String? get description; EventType get type;/// Events start as [EventStatus.draft]. Only published events appear in
-/// public listings; draft events are visible only to the creator and trip
-/// leaders.
+ String? get description; EventType get type;/// Events start as [EventStatus.draft]. The default listing shows only
+/// published events; the creator and listed trip leaders also see their
+/// drafts. The rules are section-scoped, so draft privacy is a UI
+/// convention (see the class doc comment).
  EventStatus get status;@TimestampConverter() DateTime get startDate;@TimestampConverter() DateTime get endDate;@JsonKey(toJson: _eventLocationToJson, fromJson: _eventLocationFromJson) EventLocation? get location;@JsonKey(toJson: _carpoolOptionToJson, fromJson: _carpoolOptionFromJson) CarpoolOption? get carpoolOption; int get minParticipants; int get maxParticipants; Difficulty get difficulty;/// When true, registrations go to a waitlist and require approval from a
 /// trip leader or section manager before being confirmed.
  bool get requiresApproval; String get creatorId;/// User IDs of members leading this event. Trip leaders can update event
@@ -277,9 +278,10 @@ class _Event implements Event {
 /// Markdown-formatted description. A template can be inserted here.
 @override final  String? description;
 @override final  EventType type;
-/// Events start as [EventStatus.draft]. Only published events appear in
-/// public listings; draft events are visible only to the creator and trip
-/// leaders.
+/// Events start as [EventStatus.draft]. The default listing shows only
+/// published events; the creator and listed trip leaders also see their
+/// drafts. The rules are section-scoped, so draft privacy is a UI
+/// convention (see the class doc comment).
 @override@JsonKey() final  EventStatus status;
 @override@TimestampConverter() final  DateTime startDate;
 @override@TimestampConverter() final  DateTime endDate;

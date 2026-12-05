@@ -13,6 +13,11 @@ _SectionMember _$SectionMemberFromJson(Map<String, dynamic> json) =>
       sectionRole: $enumDecode(_$SectionRoleEnumMap, json['sectionRole']),
       externalSystemId: json['externalSystemId'] as String?,
       joinedAt: const TimestampConverter().fromJson(json['joinedAt'] as Object),
+      searchTokens:
+          (json['searchTokens'] as List<dynamic>?)
+              ?.map((e) => e as String)
+              .toList() ??
+          const [],
     );
 
 Map<String, dynamic> _$SectionMemberToJson(_SectionMember instance) =>
@@ -22,6 +27,7 @@ Map<String, dynamic> _$SectionMemberToJson(_SectionMember instance) =>
       'sectionRole': _$SectionRoleEnumMap[instance.sectionRole]!,
       'externalSystemId': instance.externalSystemId,
       'joinedAt': const TimestampConverter().toJson(instance.joinedAt),
+      'searchTokens': instance.searchTokens,
     };
 
 const _$SectionRoleEnumMap = {

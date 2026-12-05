@@ -293,32 +293,36 @@ class _MembersDirectoryViewState() extends State<_MembersDirectoryView> {
                 ),
               ),
 
-              // All members / load more tile.
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                child: Card(
-                  margin: EdgeInsets.zero,
-                  child: ListTile(
-                    title: Text(_allTileTitle(state), style: const TextStyle(fontWeight: FontWeight.w600)),
-                    subtitle: Text(_allTileSubtitle(state)),
-                    trailing: state.isLoadingMore
-                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                        : state.hasMoreMembers
-                        ? const Icon(Icons.expand_more)
-                        : null,
-                    onTap: () {
-                      final cubit = context.read<MemberDirectoryCubit>();
-                      // While member data is windowed, tapping loads the next
-                      // page; otherwise tapping clears any role filter.
-                      if (state.hasMoreMembers) {
-                        cubit.loadMore();
-                      } else {
-                        cubit.setRoleFilter(null);
-                      }
-                    },
+              // Search progress indicator
+              if (state.isSearching) const LinearProgressIndicator(minHeight: 2),
+
+              // All members / load more tile (shown when not actively searching).
+              if (state.searchQuery.trim().isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  child: Card(
+                    margin: EdgeInsets.zero,
+                    child: ListTile(
+                      title: Text(_allTileTitle(state), style: const TextStyle(fontWeight: FontWeight.w600)),
+                      subtitle: Text(_allTileSubtitle(state)),
+                      trailing: state.isLoadingMore
+                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                          : state.hasMoreMembers
+                          ? const Icon(Icons.expand_more)
+                          : null,
+                      onTap: () {
+                        final cubit = context.read<MemberDirectoryCubit>();
+                        // While member data is windowed, tapping loads the next
+                        // page; otherwise tapping clears any role filter.
+                        if (state.hasMoreMembers) {
+                          cubit.loadMore();
+                        } else {
+                          cubit.setRoleFilter(null);
+                        }
+                      },
+                    ),
                   ),
                 ),
-              ),
 
               // Members list
               Expanded(child: _buildMembersList(context, state, canManageRoles)),
@@ -364,6 +368,17 @@ class _MembersDirectoryViewState() extends State<_MembersDirectoryView> {
 
     final filtered = state.filteredEntries;
     if (filtered.isEmpty) {
+      if (state.isSearching) {
+        return const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24.0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [CircularProgressIndicator(), SizedBox(height: 16), Text('Searching directory...')],
+            ),
+          ),
+        );
+      }
       final isFiltering = state.searchQuery.isNotEmpty || state.selectedRole != null;
       return Center(
         child: Padding(
@@ -378,14 +393,6 @@ class _MembersDirectoryViewState() extends State<_MembersDirectoryView> {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               if (isFiltering) ...[
-                if (state.hasMoreMembers) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    'Search covers loaded members — tap "All members" above to load more.',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
                 const SizedBox(height: 8),
                 TextButton(
                   onPressed: () {

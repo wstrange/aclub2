@@ -86,6 +86,12 @@ abstract class const MemberDirectoryState._() with _$MemberDirectoryState {
     /// query (1 read per 1000 docs). `null` while loading or on failure — the
     /// UI then falls back to counts over the loaded window.
     @Default(null) int? allTotal,
+
+    /// Results returned by the directory-wide Firestore search for [searchQuery].
+    @Default(<MemberDirectoryEntry>[]) List<MemberDirectoryEntry> searchResults,
+
+    /// True while a directory-wide Firestore search is debouncing or in flight.
+    @Default(false) bool isSearching,
   }) = _MemberDirectoryState;
 
   /// Count preferred for display: aggregate total when available, otherwise
@@ -99,20 +105,23 @@ abstract class const MemberDirectoryState._() with _$MemberDirectoryState {
 
   List<MemberDirectoryEntry> get filteredEntries {
     final query = searchQuery.trim().toLowerCase();
+    final terms = query.isEmpty ? const <String>[] : query.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
 
-    final filtered = entries.where((entry) {
+    final source = <String, MemberDirectoryEntry>{for (final e in entries) e.userId: e};
+    if (terms.isNotEmpty) {
+      for (final e in searchResults) {
+        source.putIfAbsent(e.userId, () => e);
+      }
+    }
+
+    final filtered = source.values.where((entry) {
       if (selectedRole != null && entry.role != selectedRole) {
         return false;
       }
-      if (query.isEmpty) {
+      if (terms.isEmpty) {
         return true;
       }
-      if (entry.displayName.toLowerCase().contains(query)) return true;
-      if (entry.email?.toLowerCase().contains(query) ?? false) return true;
-      if (entry.phone?.toLowerCase().contains(query) ?? false) return true;
-      if (entry.roleDisplayName.toLowerCase().contains(query)) return true;
-      if (entry.certifications.any((c) => c.toLowerCase().contains(query))) return true;
-      return false;
+      return terms.every((term) => _matchesTerm(entry, term));
     }).toList();
 
     // Sort by role hierarchy (Managers -> Leaders -> Members) and then alphabetically by displayName
@@ -126,6 +135,15 @@ abstract class const MemberDirectoryState._() with _$MemberDirectoryState {
     });
 
     return filtered;
+  }
+
+  static bool _matchesTerm(MemberDirectoryEntry entry, String term) {
+    if (entry.displayName.toLowerCase().contains(term)) return true;
+    if (entry.email?.toLowerCase().contains(term) ?? false) return true;
+    if (entry.phone?.toLowerCase().contains(term) ?? false) return true;
+    if (entry.roleDisplayName.toLowerCase().contains(term)) return true;
+    if (entry.certifications.any((c) => c.toLowerCase().contains(term))) return true;
+    return false;
   }
 
   static int _roleOrder(SectionRole role) => switch (role) {

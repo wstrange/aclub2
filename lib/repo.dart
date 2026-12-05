@@ -88,6 +88,26 @@ class AlpineRepository({FirebaseFirestore? firestore}) {
     return snapshot.count ?? 0;
   }
 
+  /// Searches section members by name or email using normalized `searchTokens`
+  /// stored on `/sections/{sectionId}/members/{userId}`.
+  ///
+  /// Uses a single Firestore `array-contains` query scoped to [sectionId] and
+  /// bounded by [limit], so it finds matching members anywhere in the section
+  /// (even outside the initial loaded window) without requiring composite
+  /// indexes or reading the entire subcollection.
+  Future<List<SectionMember>> searchSectionMembers(String sectionId, String query, {int limit = 40}) async {
+    final token = pickMemberSearchQueryToken(query);
+    if (token == null) return const [];
+    final snapshot = await _firestore
+        .collection('sections')
+        .doc(sectionId)
+        .collection('members')
+        .where('searchTokens', arrayContains: token)
+        .limit(limit)
+        .get();
+    return snapshot.docs.map((doc) => SectionMember.fromJson({...doc.data(), 'id': doc.id})).toList();
+  }
+
   /// Streams a bounded realtime window of at most [limit] section members
   /// (cost model matches [getSectionMembersPage]: reads scale with [limit],
   /// not with the size of the section). The [MembersPage.nextCursor] of the
@@ -413,11 +433,37 @@ class AlpineRepository({FirebaseFirestore? firestore}) {
   Future<void> createUserProfile(UserProfile u) async {
     await _firestore.collection('users').doc(u.id).set(u.toJson());
     _cacheProfile(u.id, u);
+    await _syncMemberSearchTokens(u);
   }
 
   Future<void> updateUserProfile(UserProfile u) async {
     await _firestore.collection('users').doc(u.id).set(u.toJson());
     _cacheProfile(u.id, u);
+    await _syncMemberSearchTokens(u);
+  }
+
+  /// Keeps denormalized `searchTokens` on each of the user's `SectionMember`
+  /// documents in sync with their current name and email.
+  Future<void> _syncMemberSearchTokens(UserProfile u) async {
+    try {
+      final tokens = buildMemberSearchTokens(firstName: u.firstName, lastName: u.lastName, email: u.email);
+      final sections = await getSections();
+      if (sections.isEmpty) return;
+      await Future.wait(
+        sections.map((section) async {
+          final memberRef = _firestore.collection('sections').doc(section.id).collection('members').doc(u.id);
+          try {
+            final snap = await memberRef.get();
+            if (!snap.exists) return;
+            await memberRef.update({'searchTokens': tokens});
+          } catch (e, st) {
+            _log.warning('Failed to sync searchTokens for ${u.id} in ${section.id}: $e', e, st);
+          }
+        }),
+      );
+    } catch (e, st) {
+      _log.warning('Failed to sync searchTokens for ${u.id}: $e', e, st);
+    }
   }
 
   /// Atomically registers an FCM token for the given [uid].
@@ -571,7 +617,20 @@ class AlpineRepository({FirebaseFirestore? firestore}) {
     SectionRole sectionRole = SectionRole.member,
   }) async {
     _log.info("Adding user $userId to section $sectionId");
-    var s = SectionMember(sectionId: sectionId, id: userId, sectionRole: sectionRole, joinedAt: DateTime.now());
+    UserProfile? profile;
+    try {
+      profile = await getUserProfile(userId);
+    } catch (_) {}
+    final tokens = profile == null
+        ? const <String>[]
+        : buildMemberSearchTokens(firstName: profile.firstName, lastName: profile.lastName, email: profile.email);
+    var s = SectionMember(
+      sectionId: sectionId,
+      id: userId,
+      sectionRole: sectionRole,
+      joinedAt: DateTime.now(),
+      searchTokens: tokens,
+    );
     await _firestore.collection('sections').doc(sectionId).collection('members').doc(userId).set(s.toJson());
   }
 

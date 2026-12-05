@@ -258,13 +258,102 @@ void main() {
       expect(fakeRepo.updatedRole, equals(SectionRole.tripLeader));
       expect(cubit.value.entries.first.role, equals(SectionRole.tripLeader));
     });
+
+    test('setSearchQuery runs directory-wide search for unloaded members', () async {
+      final now = DateTime(2026, 9, 1);
+      final unloadedMember = SectionMember(
+        id: 'u-remote',
+        sectionId: 'calgary',
+        sectionRole: SectionRole.member,
+        joinedAt: now,
+        searchTokens: buildMemberSearchTokens(firstName: 'Diana', lastName: 'Climber', email: 'diana@peak.org'),
+      );
+      final unloadedProfile = UserProfile(
+        id: 'u-remote',
+        firstName: 'Diana',
+        lastName: 'Climber',
+        email: 'diana@peak.org',
+        emergencyContactName: 'E',
+        emergencyContactPhone: 'P',
+        notificationPreferences: NotificationPreferences(),
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final fakeRepo = _FakeAlpineRepository(
+        searchMembersResult: [unloadedMember],
+        profilesResult: {'u-remote': unloadedProfile},
+      );
+      final cubit = MemberDirectoryCubit(
+        sectionId: 'calgary',
+        repository: fakeRepo,
+        autoSubscribe: false,
+        searchDebounceDuration: Duration.zero,
+      );
+      addTearDown(cubit.close);
+
+      // Entries list is empty (simulating unloaded window).
+      expect(cubit.value.entries, isEmpty);
+
+      cubit.setSearchQuery('diana');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(fakeRepo.lastSearchedSectionId, equals('calgary'));
+      expect(fakeRepo.lastSearchQuery, equals('diana'));
+      expect(cubit.value.isSearching, isFalse);
+      expect(cubit.value.filteredEntries.length, equals(1));
+      expect(cubit.value.filteredEntries.first.displayName, equals('Diana Climber'));
+
+      // Clearing search clears remote search results.
+      cubit.setSearchQuery('');
+      expect(cubit.value.searchResults, isEmpty);
+      expect(cubit.value.filteredEntries, isEmpty);
+    });
+  });
+
+  group('buildMemberSearchTokens & pickMemberSearchQueryToken', () {
+    test('indexes first name, last name, full name, and email prefixes', () {
+      final tokens = buildMemberSearchTokens(firstName: 'Alice', lastName: 'Smith', email: 'alice@club.org');
+
+      expect(tokens, containsAll(['a', 'al', 'ali', 'alic', 'alice']));
+      expect(tokens, containsAll(['s', 'sm', 'smi', 'smit', 'smith']));
+      expect(tokens, containsAll(['alice s', 'alice sm', 'alice smith']));
+      expect(tokens, containsAll(['alice@', 'alice@club', 'alice@club.org', 'club.org', 'org']));
+    });
+
+    test('pickMemberSearchQueryToken selects longest term for multi-word queries', () {
+      expect(pickMemberSearchQueryToken('  '), isNull);
+      expect(pickMemberSearchQueryToken('Alice'), equals('alice'));
+      expect(pickMemberSearchQueryToken('al smith'), equals('smith'));
+      expect(pickMemberSearchQueryToken('alice@club.org'), equals('alice@club.org'));
+    });
   });
 }
 
-class _FakeAlpineRepository() extends AlpineRepository {
+class _FakeAlpineRepository({
+  this.searchMembersResult = const [],
+  this.profilesResult = const {},
+}) extends AlpineRepository {
+  final List<SectionMember> searchMembersResult;
+  final Map<String, UserProfile> profilesResult;
+
   String? updatedSectionId;
   String? updatedUserId;
   SectionRole? updatedRole;
+  String? lastSearchedSectionId;
+  String? lastSearchQuery;
+
+  @override
+  Future<List<SectionMember>> searchSectionMembers(String sectionId, String query, {int limit = 40}) async {
+    lastSearchedSectionId = sectionId;
+    lastSearchQuery = query;
+    return searchMembersResult;
+  }
+
+  @override
+  Future<Map<String, UserProfile>> getUserProfiles(List<String> uids) async {
+    return {for (final uid in uids) if (profilesResult.containsKey(uid)) uid: profilesResult[uid]!};
+  }
 
   @override
   Future<void> updateMemberRole({

@@ -96,9 +96,19 @@ service cloud.firestore {
           && request.resource.data.sectionRole == 'member'
           && (!('externalSystemId' in request.resource.data)
             || request.resource.data.externalSystemId == null)
+          && (!('searchTokens' in request.resource.data)
+            || (request.resource.data.searchTokens is list
+              && request.resource.data.searchTokens.size() <= 200))
           && request.resource.data.joinedAt is timestamp
           && request.resource.data.keys().hasAll(['id', 'sectionId', 'sectionRole', 'joinedAt'])
-          && request.resource.data.keys().hasOnly(['id', 'sectionId', 'sectionRole', 'externalSystemId', 'joinedAt']);
+          && request.resource.data.keys().hasOnly(['id', 'sectionId', 'sectionRole', 'externalSystemId', 'joinedAt', 'searchTokens']);
+
+        // Allow a member to sync only their own directory search tokens
+        // when their profile name or email changes.
+        allow update: if isUser(userId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['searchTokens'])
+          && request.resource.data.searchTokens is list
+          && request.resource.data.searchTokens.size() <= 200;
 
         // A user may only remove their own membership (leave a section).
         allow delete: if isUser(userId);

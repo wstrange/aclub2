@@ -184,6 +184,7 @@ class AdminRepository {
             sectionId: entry.key,
             sectionRole: entry.value,
             joinedAt: now,
+            searchTokens: buildMemberSearchTokens(firstName: u.firstName, lastName: u.lastName, email: u.email),
           ),
         );
         memberCount++;

@@ -10,6 +10,24 @@ import 'user_avatar.dart';
 /// stored [UserProfile] and falling back to the signed-in user's Auth
 /// display name / email.
 String resolveUserDisplay(String uid, UserProfile? profile) {
+  final parts = _resolveUserDisplayParts(uid, profile);
+  if (parts.name != null && parts.email != null) return '${parts.name} (${parts.email})';
+  return parts.name ?? parts.email ?? 'Unknown user';
+}
+
+/// The user's name (or email as a fallback) without the parenthesised email
+/// suffix that [resolveUserDisplay] appends.
+///
+/// Use this where the email is rendered on its own line, so it is not shown
+/// twice.
+String resolveUserDisplayName(String uid, UserProfile? profile) {
+  final parts = _resolveUserDisplayParts(uid, profile);
+  return parts.name ?? parts.email ?? 'Unknown user';
+}
+
+typedef _UserDisplayParts = ({String? name, String? email});
+
+_UserDisplayParts _resolveUserDisplayParts(String uid, UserProfile? profile) {
   String? name;
   String? email;
   if (profile != null) {
@@ -24,9 +42,7 @@ String resolveUserDisplay(String uid, UserProfile? profile) {
       if (auth.email != null && auth.email!.isNotEmpty) email = auth.email;
     }
   }
-  if (name == null && email == null) return 'Unknown user';
-  if (name != null && email != null) return '$name ($email)';
-  return name ?? email!;
+  return (name: name, email: email);
 }
 
 /// Resolves a user ID and renders the user's display name / email as text.
@@ -72,8 +88,14 @@ class const UserDisplay({super.key, required this.userId, this.profile, this.pro
 /// The popover is anchored to the widget using a [MenuAnchor] / overlay so it
 /// works correctly inside scrollable lists. On mobile the popover opens on tap;
 /// on desktop/web it also opens on hover.
-class const UserChip({super.key, required this.userId, this.profile, this.profileResolved = false, this.style})
-    extends HookWidget {
+class const UserChip({
+  super.key,
+  required this.userId,
+  this.profile,
+  this.profileResolved = false,
+  this.showEmail = true,
+  this.style,
+}) extends HookWidget {
   final String userId;
 
   /// An already loaded profile, used by list views to avoid per-row reads.
@@ -82,6 +104,12 @@ class const UserChip({super.key, required this.userId, this.profile, this.profil
   /// Whether [profile] is the completed result of a batch lookup, including
   /// the case where no profile document exists.
   final bool profileResolved;
+
+  /// Whether the label includes the user's email in parentheses.
+  ///
+  /// Set to false when the email is rendered separately (for example on its
+  /// own line beneath the name) so it is not shown twice.
+  final bool showEmail;
 
   /// Optional [TextStyle] applied to the name label (same API as [UserDisplay]).
   final TextStyle? style;
@@ -101,7 +129,9 @@ class const UserChip({super.key, required this.userId, this.profile, this.profil
     final displayName = switch ((isDone, profile)) {
       (false, _) => '…', // still fetching
       (true, null) => 'Unknown user', // fetch complete, no profile document
-      (true, final p?) => resolveUserDisplay(userId, p), // profile found
+      (true, final p?) => showEmail
+          ? resolveUserDisplay(userId, p)
+          : resolveUserDisplayName(userId, p), // profile found
     };
 
     // Don't allow the popover to open while still fetching — the card body

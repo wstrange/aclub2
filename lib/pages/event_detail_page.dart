@@ -23,6 +23,32 @@ import '../widgets/user_display.dart' show UserChip, resolveUserDisplay;
 
 final _log = Logger('EventDetailPage');
 
+/// Formats a time as a 12-hour clock, e.g. "8:30 AM".
+String _formatClockTime(DateTime dt) {
+  final hour = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+  final minute = dt.minute.toString().padLeft(2, '0');
+  final period = dt.hour < 12 ? 'AM' : 'PM';
+  return '$hour:$minute $period';
+}
+
+/// Formats a date and time in a human-friendly form, e.g.
+/// "Tue, Dec 8 at 8:30 AM".
+String _formatDateTime(DateTime dt) {
+  const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  final weekday = weekdays[dt.weekday - 1];
+  final month = months[dt.month - 1];
+  return '$weekday, $month ${dt.day} at ${_formatClockTime(dt)}';
+}
+
+/// Formats a start–end range on one line. A same-day event only repeats the
+/// time at the end ("Tue, Dec 8 at 8:30 AM – 5:00 PM").
+String _formatDateTimeRange(DateTime start, DateTime end) {
+  final sameDay = start.year == end.year && start.month == end.month && start.day == end.day;
+  final endText = sameDay ? _formatClockTime(end) : _formatDateTime(end);
+  return '${_formatDateTime(start)} – $endText';
+}
+
 /// Read-only page showing full details for an [Event].
 /// Edit functionality is reached from here, not from the calendar.
 class const EventDetailPage({super.key, required this.sectionId, required this.eventId}) extends HookWidget {
@@ -169,26 +195,6 @@ class const _EventDetailView({required this.sectionId, required this.event}) ext
       }
     }
 
-    String formatTime(DateTime dt) {
-      final hour = dt.hour.toString().padLeft(2, '0');
-      final minute = dt.minute.toString().padLeft(2, '0');
-      return '$hour:$minute';
-    }
-
-    String formatDate(DateTime dt) {
-      const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-      final weekday = weekdays[dt.weekday - 1];
-      return '$weekday ${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')} ${formatTime(dt)}';
-    }
-
-    // Start and end on one line: a same-day event only repeats the time at the
-    // end ("Tue 2026-10-27 09:00 – 17:00").
-    String formatDateRange(DateTime start, DateTime end) {
-      final sameDay = start.year == end.year && start.month == end.month && start.day == end.day;
-      final endText = sameDay ? formatTime(end) : formatDate(end);
-      return '${formatDate(start)} – $endText';
-    }
-
     return Scaffold(
       appBar: AppBar(
         title: const Text('Event Details'),
@@ -242,7 +248,7 @@ class const _EventDetailView({required this.sectionId, required this.event}) ext
             ],
             _RegistrationSection(event: event),
             _sectionHeader('Schedule'),
-            _detailValue(formatDateRange(event.startDate, event.endDate)),
+            _detailValue(context, _formatDateTimeRange(event.startDate, event.endDate), icon: Icons.event_outlined),
 
             if (event.location != null) ...[
               _sectionHeader('Location'),
@@ -251,7 +257,7 @@ class const _EventDetailView({required this.sectionId, required this.event}) ext
 
             if (event.carpoolOption != null) ...[
               _sectionHeader('Carpooling'),
-              _detailRow('Meet Time', formatDate(event.carpoolOption!.meetTime)),
+              _detailRow('Meet Time', _formatDateTime(event.carpoolOption!.meetTime)),
               _detailRow('Meet Place', event.carpoolOption!.meetPlace, url: event.carpoolOption!.mapUrl),
             ],
 
@@ -300,10 +306,27 @@ class const _EventDetailView({required this.sectionId, required this.event}) ext
 
   /// A detail line that has no label column and spans the full width, so long
   /// values (like a start–end range) stay on one line on narrow screens.
-  Widget _detailValue(String value) {
+  Widget _detailValue(BuildContext context, String value, {IconData? icon}) {
+    const textStyle = TextStyle(fontSize: 14);
+    final text = Text(value, style: textStyle);
+
+    if (icon == null) {
+      return Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: text);
+    }
+
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Text(value, style: const TextStyle(fontSize: 14)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(icon, size: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: text),
+        ],
+      ),
     );
   }
 }
@@ -494,6 +517,9 @@ class const _LeadershipSection({required this.sectionId, required this.event}) e
     );
   }
 }
+
+/// Actions available from a participant row's overflow menu.
+enum _ParticipantAction() { approve, waitlist, remove }
 
 /// Shows the current user's registration status for an [event] and lets them
 /// register. Approval-required events go to a waitlist; otherwise the user is
@@ -773,16 +799,16 @@ class const _RegistrationSection({required this.event}) extends HookWidget {
       return () => disposed = true;
     }, [participantIds.join(',')]);
 
-    String formatRegisteredAt(DateTime dt) {
-      final hour = dt.hour.toString().padLeft(2, '0');
-      final minute = dt.minute.toString().padLeft(2, '0');
-      return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')} $hour:$minute';
-    }
-
     Widget buildRegistrationRow(Registration registration, {int? waitlistPosition}) {
+      final profile = participantProfiles.value[registration.userId];
+      final email = profile?.email?.trim();
+      final isApproved = registration.status == RegistrationStatus.approved;
+      final mutedColor = Theme.of(context).colorScheme.onSurfaceVariant;
+
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (waitlistPosition != null) ...[
               Container(
@@ -811,41 +837,75 @@ class const _RegistrationSection({required this.event}) extends HookWidget {
                   else
                     UserChip(
                       userId: registration.userId,
-                      profile: participantProfiles.value[registration.userId],
+                      profile: profile,
                       profileResolved: true,
+                      // The email gets its own line below, where it can
+                      // ellipsize instead of squeezing the name.
+                      showEmail: false,
                       style: const TextStyle(fontSize: 14),
                     ),
-                  Text(
-                    'Registered ${formatRegisteredAt(registration.registeredAt)}',
-                    style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  if (email != null && email.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Text(
+                        email,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: mutedColor),
+                      ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      'Registered ${_formatDateTime(registration.registeredAt)}',
+                      style: TextStyle(fontSize: 11, color: mutedColor),
+                    ),
                   ),
                 ],
               ),
             ),
             const SizedBox(width: 8),
-            Chip(
-              label: Text(registration.status.name, style: const TextStyle(fontSize: 11)),
-              padding: EdgeInsets.zero,
-            ),
-            const SizedBox(width: 8),
-            if (registration.status == RegistrationStatus.approved)
-              TextButton(
-                onPressed: isSaving.value
-                    ? null
-                    : () => setStatus(registration, RegistrationStatus.waitlisted),
-                child: const Text('To waitlist'),
-              )
-            else
-              TextButton(
-                onPressed: isSaving.value ? null : () => approve(registration),
-                child: const Text('Approve'),
+            // Approved and waitlisted are conveyed by the section heading and
+            // waitlist position, so only flag participants awaiting approval.
+            if (registration.status == RegistrationStatus.pending) ...[
+              Chip(
+                label: Text(registration.status.name, style: const TextStyle(fontSize: 11)),
+                padding: EdgeInsets.zero,
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
-            const SizedBox(width: 4),
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              tooltip: 'Remove',
-              onPressed: isSaving.value ? null : () => remove(registration),
-              icon: const Icon(Icons.delete_outline, size: 18),
+              const SizedBox(width: 4),
+            ],
+            PopupMenuButton<_ParticipantAction>(
+              tooltip: 'Participant actions',
+              enabled: !isSaving.value,
+              onSelected: (action) {
+                switch (action) {
+                  case _ParticipantAction.approve:
+                    approve(registration);
+                  case _ParticipantAction.waitlist:
+                    setStatus(registration, RegistrationStatus.waitlisted);
+                  case _ParticipantAction.remove:
+                    remove(registration);
+                }
+              },
+              itemBuilder: (menuContext) => [
+                if (isApproved)
+                  const PopupMenuItem(
+                    value: _ParticipantAction.waitlist,
+                    child: Text('Move to waitlist'),
+                  )
+                else
+                  const PopupMenuItem(
+                    value: _ParticipantAction.approve,
+                    child: Text('Approve'),
+                  ),
+                const PopupMenuDivider(),
+                PopupMenuItem(
+                  value: _ParticipantAction.remove,
+                  child: Text('Remove', style: TextStyle(color: Theme.of(menuContext).colorScheme.error)),
+                ),
+              ],
             ),
           ],
         ),
@@ -946,7 +1006,7 @@ class const _RegistrationSection({required this.event}) extends HookWidget {
                 Padding(
                   padding: const EdgeInsets.only(top: 8, bottom: 4),
                   child: Text(
-                    'Approved participants (${approved.length})',
+                    'Participants (${approved.length})',
                     style: Theme.of(context).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.bold),
                   ),
                 ),
