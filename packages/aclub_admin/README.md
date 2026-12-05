@@ -50,6 +50,7 @@ write the `templates` collection.
 | `stats` | Prints collection document counts. |
 | `list-sections` | Lists sections. |
 | `list-events -s <section>` | Lists events in a section. |
+| `sync-search-tokens` | Re-syncs directory `searchTokens` on member docs from user profiles (`-s <section>`, `--dry-run`). |
 | `templates list` | Lists templates; `-l en` filters by language, `--json` for scripts. |
 | `templates import` | Creates/updates templates from markdown files. |
 | `templates export` | Writes Firestore templates back to markdown files. |

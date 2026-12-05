@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_models/shared_models.dart';
@@ -18,9 +20,11 @@ const int _pageSize = 40;
 ///   costs more than [_pageSize] reads regardless of section size.
 /// * User profiles needed for name/email display are batch-loaded with
 ///   `whereIn` (≤30 ids per query) only for the fetched window.
-/// * Typing in the filter box runs entirely client-side over already-loaded
-///   data and costs zero reads.
-/// * If the person isn't in the loaded window, "Load more" fetches the next
+/// * Typing in the filter box filters already-loaded members immediately and
+///   runs a debounced section-wide query via
+///   [AlpineRepository.searchSectionMembers] so members outside the loaded
+///   window are always found.
+/// * If browsing without a search query, "Load more members" fetches the next
 ///   [_pageSize]-document page on demand.
 class AddParticipantSheet extends HookWidget {
   // Primary-constructor head syntax can't be combined with `const`, and this
@@ -32,6 +36,7 @@ class AddParticipantSheet extends HookWidget {
     required this.excludedIds,
     required this.isSaving,
     required this.onPickMember,
+    this.repo,
   });
 
   final String sectionId;
@@ -47,17 +52,33 @@ class AddParticipantSheet extends HookWidget {
   /// before this fires.
   final void Function(String userId) onPickMember;
 
+  /// Optional repository override (primarily for testing).
+  final AlpineRepository? repo;
+
   @override
   Widget build(BuildContext context) {
+    final activeRepo = repo ?? repository;
     final searchController = useTextEditingController();
     final query = useState('');
     final members = useState<List<SectionMember>>([]);
+    final searchResults = useState<List<SectionMember>>([]);
     final profiles = useState<Map<String, UserProfile>>({});
     final loading = useState(true);
     final loadingMore = useState(false);
+    final isSearching = useState(false);
     final hasMore = useState(false);
     final error = useState<String?>(null);
     final cursor = useRef<Object?>(null);
+    final searchDebounce = useRef<Timer?>(null);
+    final searchGeneration = useRef<int>(0);
+
+    Future<void> resolveMissingProfiles(List<SectionMember> incoming) async {
+      final missing = incoming.map((m) => m.id).where((id) => !profiles.value.containsKey(id)).toSet().toList();
+      if (missing.isEmpty) return;
+      final loaded = await activeRepo.getUserProfiles(missing);
+      if (!context.mounted) return;
+      profiles.value = {...profiles.value, ...loaded};
+    }
 
     Future<void> loadNextPage({bool append = false}) async {
       if (loadingMore.value) return;
@@ -67,11 +88,12 @@ class AddParticipantSheet extends HookWidget {
         loading.value = true;
         error.value = null;
         members.value = const [];
+        searchResults.value = const [];
         profiles.value = {};
         cursor.value = null;
       }
       try {
-        final page = await repository.getSectionMembersPage(
+        final page = await activeRepo.getSectionMembersPage(
           sectionId,
           limit: _pageSize,
           startAfter: append ? cursor.value : null,
@@ -87,13 +109,7 @@ class AddParticipantSheet extends HookWidget {
         }
         members.value = merged.values.toList();
 
-        // Batch-load profiles for newly fetched users (≤30 ids per query).
-        final missing = page.members.map((m) => m.id).where((id) => !profiles.value.containsKey(id)).toSet().toList();
-        if (missing.isNotEmpty) {
-          final loaded = await repository.getUserProfiles(missing);
-          if (!context.mounted) return;
-          profiles.value = {...profiles.value, ...loaded};
-        }
+        await resolveMissingProfiles(page.members);
       } catch (e) {
         if (context.mounted) error.value = '$e';
       } finally {
@@ -104,9 +120,45 @@ class AddParticipantSheet extends HookWidget {
       }
     }
 
+    Future<void> runSearch(String trimmedQuery, int generation) async {
+      if (!context.mounted || generation != searchGeneration.value) return;
+      try {
+        final found = await activeRepo.searchSectionMembers(sectionId, trimmedQuery, limit: _pageSize);
+        if (!context.mounted || generation != searchGeneration.value) return;
+        await resolveMissingProfiles(found);
+        if (!context.mounted || generation != searchGeneration.value) return;
+        searchResults.value = found;
+      } catch (_) {
+        // Keep client-side matches over loaded members on transient search errors.
+      } finally {
+        if (context.mounted && generation == searchGeneration.value) {
+          isSearching.value = false;
+        }
+      }
+    }
+
+    void onQueryChanged(String value) {
+      query.value = value;
+      searchDebounce.value?.cancel();
+      searchGeneration.value++;
+      final trimmed = value.trim();
+      if (trimmed.isEmpty) {
+        searchResults.value = const [];
+        isSearching.value = false;
+        return;
+      }
+      isSearching.value = true;
+      final generation = searchGeneration.value;
+      searchDebounce.value = Timer(const Duration(milliseconds: 250), () {
+        unawaited(runSearch(trimmed, generation));
+      });
+    }
+
     useEffect(() {
       loadNextPage();
-      return null;
+      return () {
+        searchDebounce.value?.cancel();
+      };
     }, [sectionId]);
 
     String displayName(SectionMember member) {
@@ -125,10 +177,23 @@ class AddParticipantSheet extends HookWidget {
     }
 
     final q = query.value.trim().toLowerCase();
+    final terms = q.isEmpty ? const <String>[] : q.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+    final combinedMembers = <String, SectionMember>{for (final m in members.value) m.id: m};
+    if (terms.isNotEmpty) {
+      for (final m in searchResults.value) {
+        combinedMembers.putIfAbsent(m.id, () => m);
+      }
+    }
+
     final filtered =
-        members.value
+        combinedMembers.values
             .where((m) => !excludedIds.contains(m.id))
-            .where((m) => q.isEmpty || displayName(m).toLowerCase().contains(q) || emailOf(m).toLowerCase().contains(q))
+            .where((m) {
+              if (terms.isEmpty) return true;
+              final name = displayName(m).toLowerCase();
+              final email = emailOf(m).toLowerCase();
+              return terms.every((term) => name.contains(term) || email.contains(term));
+            })
             .toList()
           ..sort((a, b) => displayName(a).compareTo(displayName(b)));
 
@@ -143,6 +208,11 @@ class AddParticipantSheet extends HookWidget {
         padding: const EdgeInsets.all(24),
         child: Center(child: Text('Error loading members: ${error.value}')),
       );
+    } else if (filtered.isEmpty && isSearching.value) {
+      content = const Padding(
+        padding: EdgeInsets.all(32),
+        child: Center(child: CircularProgressIndicator()),
+      );
     } else if (filtered.isEmpty && q.isEmpty) {
       content = const Padding(
         padding: EdgeInsets.all(24),
@@ -153,7 +223,7 @@ class AddParticipantSheet extends HookWidget {
         padding: const EdgeInsets.all(24),
         child: Center(
           child: Text(
-            'No loaded member matches "$q".\nUse "Load more members" to search further.',
+            'No member matches "$q".',
             textAlign: TextAlign.center,
           ),
         ),
@@ -190,7 +260,7 @@ class AddParticipantSheet extends HookWidget {
       );
     }
 
-    final showLoadMore = !loading.value && hasMore.value && error.value == null;
+    final showLoadMore = !loading.value && hasMore.value && error.value == null && q.isEmpty;
 
     return SafeArea(
       child: Padding(
@@ -220,13 +290,14 @@ class AddParticipantSheet extends HookWidget {
                           icon: const Icon(Icons.clear),
                           onPressed: () {
                             searchController.clear();
-                            query.value = '';
+                            onQueryChanged('');
                           },
                         ),
                 ),
-                onChanged: (value) => query.value = value,
+                onChanged: onQueryChanged,
               ),
             ),
+            if (isSearching.value && filtered.isNotEmpty) const LinearProgressIndicator(minHeight: 2),
             Flexible(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -250,11 +321,7 @@ class AddParticipantSheet extends HookWidget {
                                 height: 44,
                                 child: FilledButton.tonal(
                                   onPressed: () => loadNextPage(append: true),
-                                  child: Text(
-                                    filtered.isEmpty && q.isNotEmpty
-                                        ? 'No match yet — load more members'
-                                        : 'Load more members',
-                                  ),
+                                  child: const Text('Load more members'),
                                 ),
                               ),
                       ),

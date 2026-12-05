@@ -247,6 +247,90 @@ class AdminRepository {
     };
   }
 
+  /// Re-syncs `searchTokens` on `sections/{sectionId}/members/{userId}`
+  /// documents from `/users/{userId}` profiles.
+  ///
+  /// When [sectionId] is provided, only that section is processed; otherwise
+  /// all sections are processed. When [dryRun] is true, no writes are made.
+  Future<Map<String, int>> syncSearchTokens({
+    String? sectionId,
+    bool dryRun = false,
+  }) async {
+    final usersSnap = await firestore.collection('users').get();
+    final profilesById = <String, ({String? firstName, String? lastName, String? email})>{
+      for (final doc in usersSnap.docs)
+        doc.id: (
+          firstName: doc.data()['firstName'] as String?,
+          lastName: doc.data()['lastName'] as String?,
+          email: doc.data()['email'] as String?,
+        ),
+    };
+
+    final sectionIds = <String>[];
+    if (sectionId != null && sectionId.isNotEmpty) {
+      sectionIds.add(sectionId);
+    } else {
+      final sectionsSnap = await firestore.collection('sections').get();
+      for (final secDoc in sectionsSnap.docs) {
+        sectionIds.add(secDoc.id);
+      }
+    }
+
+    int totalMembers = 0;
+    int updated = 0;
+    int unchanged = 0;
+    int missingProfiles = 0;
+
+    for (final secId in sectionIds) {
+      final membersSnap = await firestore
+          .collection('sections')
+          .doc(secId)
+          .collection('members')
+          .get();
+      for (final memDoc in membersSnap.docs) {
+        totalMembers++;
+        final profile = profilesById[memDoc.id];
+        if (profile == null) {
+          missingProfiles++;
+          continue;
+        }
+        final expectedTokens = buildMemberSearchTokens(
+          firstName: profile.firstName,
+          lastName: profile.lastName,
+          email: profile.email,
+        );
+        final rawExisting = memDoc.data()['searchTokens'];
+        final existingTokens = rawExisting is List
+            ? rawExisting.whereType<String>().toList()
+            : const <String>[];
+        if (_listsEqual(existingTokens, expectedTokens)) {
+          unchanged++;
+          continue;
+        }
+        if (!dryRun) {
+          await memDoc.ref.update({'searchTokens': expectedTokens});
+        }
+        updated++;
+      }
+    }
+
+    return {
+      'sections': sectionIds.length,
+      'members': totalMembers,
+      'updated': updated,
+      'unchanged': unchanged,
+      'missingProfiles': missingProfiles,
+    };
+  }
+
+  static bool _listsEqual(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
   Future<void> close() async {
     await adminApp.close();
   }

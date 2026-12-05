@@ -15,6 +15,7 @@ void main(List<String> args) async {
         ..addCommand(StatsCommand())
         ..addCommand(ListSectionsCommand())
         ..addCommand(ListEventsCommand())
+        ..addCommand(SyncSearchTokensCommand())
         ..addCommand(TemplatesCommand());
 
   runner.argParser
@@ -259,6 +260,53 @@ class ListEventsCommand extends BaseAdminCommand {
           '  • [${e.id}] ${e.title} (${e.type.name}) - ${e.startDate.toIso8601String()}',
         );
       }
+    } finally {
+      await repo.close();
+    }
+  }
+}
+
+class SyncSearchTokensCommand extends BaseAdminCommand {
+  @override
+  final name = 'sync-search-tokens';
+  @override
+  final description =
+      'Re-syncs directory searchTokens on section member documents from user profiles.';
+
+  SyncSearchTokensCommand() {
+    argParser
+      ..addOption(
+        'section',
+        abbr: 's',
+        help: 'Limit sync to a single section ID (defaults to all sections)',
+      )
+      ..addFlag(
+        'dry-run',
+        help: 'Report what would change without writing to Firestore',
+        defaultsTo: false,
+      );
+  }
+
+  @override
+  Future<void> run() async {
+    final sectionId = argResults?['section'] as String?;
+    final dryRun = argResults?['dry-run'] as bool? ?? false;
+    final repo = createRepo();
+    try {
+      stdout.writeln(
+        '🔄 ${dryRun ? '[dry-run] ' : ''}Syncing searchTokens'
+        '${sectionId != null ? ' for section "$sectionId"' : ' across all sections'}...',
+      );
+      final summary = await repo.syncSearchTokens(
+        sectionId: sectionId,
+        dryRun: dryRun,
+      );
+      stdout.writeln(
+        '✅ Done (${summary['sections']} section(s), ${summary['members']} member(s)): '
+        '${summary['updated']} ${dryRun ? 'would update' : 'updated'}, '
+        '${summary['unchanged']} unchanged, '
+        '${summary['missingProfiles']} missing profile(s).',
+      );
     } finally {
       await repo.close();
     }
