@@ -1,5 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:shared_models/shared_models.dart';
 import 'package:logging/logging.dart';
 
@@ -25,9 +28,11 @@ class _CachedUserProfile({required this.profile, required this.cachedAt}) {
   final DateTime cachedAt;
 }
 
-class AlpineRepository({FirebaseFirestore? firestore}) {
+class AlpineRepository({FirebaseFirestore? firestore, FirebaseStorage? storage}) {
   final FirebaseFirestore? _customFirestore = firestore;
+  final FirebaseStorage? _customStorage = storage;
   FirebaseFirestore get _firestore => _customFirestore ?? FirebaseFirestore.instance;
+  FirebaseStorage get _storage => _customStorage ?? FirebaseStorage.instance;
 
   this;
 
@@ -463,6 +468,37 @@ class AlpineRepository({FirebaseFirestore? firestore}) {
       );
     } catch (e, st) {
       _log.warning('Failed to sync searchTokens for ${u.id}: $e', e, st);
+    }
+  }
+
+  /// Uploads a profile avatar image for [uid] to Firebase Storage and returns
+  /// its download URL.
+  Future<String> uploadUserAvatar({
+    required String uid,
+    required Uint8List bytes,
+    String contentType = 'image/jpeg',
+  }) async {
+    final ext = switch (contentType) {
+      'image/png' => 'png',
+      'image/webp' => 'webp',
+      _ => 'jpg',
+    };
+    final ref = _storage.ref('avatars/$uid/avatar.$ext');
+    await ref.putData(
+      bytes,
+      SettableMetadata(contentType: contentType, cacheControl: 'public, max-age=86400'),
+    );
+    return ref.getDownloadURL();
+  }
+
+  /// Deletes any custom profile avatar stored for [uid] in Firebase Storage.
+  Future<void> deleteUserAvatar(String uid) async {
+    for (final ext in const ['jpg', 'png', 'webp']) {
+      try {
+        await _storage.ref('avatars/$uid/avatar.$ext').delete();
+      } on FirebaseException catch (e) {
+        if (e.code != 'object-not-found') rethrow;
+      }
     }
   }
 

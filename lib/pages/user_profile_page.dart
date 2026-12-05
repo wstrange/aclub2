@@ -1,7 +1,11 @@
+import 'dart:typed_data';
+
 import 'package:aclub2/repo.dart';
 import 'package:bloc_signals_flutter/bloc_signals_flutter.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:kaisel/kaisel.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_models/shared_models.dart';
@@ -9,6 +13,7 @@ import 'package:shared_models/shared_models.dart';
 import '../routes.dart';
 import '../services/fcm_service.dart';
 import '../state/user_state_cubit.dart';
+import '../utils/avatar_cache.dart';
 import '../utils/phone_formatter.dart';
 import '../widgets/user_avatar.dart';
 
@@ -38,10 +43,17 @@ class UserProfileCubit(this.user, [this.authUser]) extends CubitSignal<UserProfi
   UserProfile user;
   User? authUser;
 
-  Future<void> updateUserProfile(UserProfile updatedUser, {String? displayName, String? email}) async {
+  Future<void> updateUserProfile(
+    UserProfile updatedUser, {
+    String? displayName,
+    String? email,
+    Uint8List? newAvatarBytes,
+    String? newAvatarContentType,
+    bool removeAvatar = false,
+  }) async {
     emit(const UserFormSaving());
     try {
-      final currentAuthUser = authUser ?? FirebaseAuth.instance.currentUser;
+      var currentAuthUser = authUser ?? FirebaseAuth.instance.currentUser;
       String? pendingVerificationEmail;
       if (currentAuthUser != null) {
         final trimmedDisplayName = displayName?.trim();
@@ -57,15 +69,48 @@ class UserProfileCubit(this.user, [this.authUser]) extends CubitSignal<UserProfi
           await currentAuthUser.verifyBeforeUpdateEmail(trimmedEmail);
           pendingVerificationEmail = trimmedEmail;
         }
+      }
+
+      final previousPhotoUrl = updatedUser.photoUrl;
+      String? nextPhotoUrl;
+      if (removeAvatar) {
+        try {
+          await repository.deleteUserAvatar(updatedUser.id);
+        } catch (_) {}
+        try {
+          await currentAuthUser?.updatePhotoURL(null);
+        } catch (_) {}
+        nextPhotoUrl = null;
+      } else if (newAvatarBytes != null) {
+        nextPhotoUrl = await repository.uploadUserAvatar(
+          uid: updatedUser.id,
+          bytes: newAvatarBytes,
+          contentType: newAvatarContentType ?? 'image/jpeg',
+        );
+        try {
+          await currentAuthUser?.updatePhotoURL(nextPhotoUrl);
+        } catch (_) {}
+      } else {
+        nextPhotoUrl = updatedUser.photoUrl ?? currentAuthUser?.photoURL;
+      }
+
+      if (currentAuthUser != null) {
         await currentAuthUser.reload();
         authUser = FirebaseAuth.instance.currentUser;
+        currentAuthUser = authUser;
       }
-      // Mirror the *verified* auth email and photoURL into the profile so other
-      // clients can display them. While a change is pending this is still the
-      // old address; the UI reports that a verification email was sent.
+
+      if (previousPhotoUrl != null && previousPhotoUrl != nextPhotoUrl) {
+        try {
+          await avatarCacheManager.removeFile(previousPhotoUrl);
+        } catch (_) {}
+      }
+
+      // Mirror the *verified* auth email and resolved photoUrl into the profile
+      // so other clients can display them.
       final withSyncedAuth = updatedUser.copyWith(
         email: authUser?.email,
-        photoUrl: updatedUser.photoUrl ?? authUser?.photoURL,
+        photoUrl: removeAvatar ? null : (nextPhotoUrl ?? authUser?.photoURL),
       );
       await repository.updateUserProfile(withSyncedAuth);
       user = withSyncedAuth;
@@ -136,6 +181,95 @@ class const _UserProfileForm({required this.user, this.authUser}) extends HookWi
     final notifyForNewEvents = useState(user.notificationPreferences.notifyForNewEvents);
     final frequency = useState(user.notificationPreferences.frequency);
     final submitted = useState(false);
+    final pendingAvatarBytes = useState<Uint8List?>(null);
+    final pendingAvatarContentType = useState<String?>(null);
+    final removeAvatar = useState(false);
+
+    final hasExistingPhoto = !removeAvatar.value &&
+        (pendingAvatarBytes.value != null || (user.photoUrl ?? currentAuthUser?.photoURL)?.isNotEmpty == true);
+
+    Future<void> pickAvatar(ImageSource source) async {
+      try {
+        final picked = await ImagePicker().pickImage(
+          source: source,
+          maxWidth: 512,
+          maxHeight: 512,
+          imageQuality: 85,
+        );
+        if (picked == null) return;
+        final bytes = await picked.readAsBytes();
+        if (!context.mounted) return;
+        if (bytes.length > 2 * 1024 * 1024) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Please choose an image smaller than 2 MB.')),
+          );
+          return;
+        }
+        final lowerName = picked.name.toLowerCase();
+        final mime = picked.mimeType?.toLowerCase();
+        final contentType = (mime == 'image/png' || lowerName.endsWith('.png'))
+            ? 'image/png'
+            : (mime == 'image/webp' || lowerName.endsWith('.webp'))
+            ? 'image/webp'
+            : 'image/jpeg';
+
+        pendingAvatarBytes.value = bytes;
+        pendingAvatarContentType.value = contentType;
+        removeAvatar.value = false;
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not select photo: $e')),
+          );
+        }
+      }
+    }
+
+    Future<void> showPhotoOptions() async {
+      final canUseCamera =
+          !kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android);
+      await showModalBottomSheet<void>(
+        context: context,
+        builder: (sheetContext) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Choose from library'),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  pickAvatar(ImageSource.gallery);
+                },
+              ),
+              if (canUseCamera)
+                ListTile(
+                  leading: const Icon(Icons.photo_camera_outlined),
+                  title: const Text('Take a photo'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    pickAvatar(ImageSource.camera);
+                  },
+                ),
+              if (hasExistingPhoto)
+                ListTile(
+                  leading: Icon(Icons.delete_outline, color: Theme.of(sheetContext).colorScheme.error),
+                  title: Text(
+                    'Remove photo',
+                    style: TextStyle(color: Theme.of(sheetContext).colorScheme.error),
+                  ),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    pendingAvatarBytes.value = null;
+                    pendingAvatarContentType.value = null;
+                    removeAvatar.value = true;
+                  },
+                ),
+            ],
+          ),
+        ),
+      );
+    }
 
     List<String> splitList(String value) =>
         value.split(',').map((item) => item.trim()).where((item) => item.isNotEmpty).toList();
@@ -179,7 +313,15 @@ class const _UserProfileForm({required this.user, this.authUser}) extends HookWi
         updatedUser,
         displayName: displayName.text,
         email: email.text,
+        newAvatarBytes: pendingAvatarBytes.value,
+        newAvatarContentType: pendingAvatarContentType.value,
+        removeAvatar: removeAvatar.value,
       );
+      if (context.mounted && context.read<UserProfileCubit>().state.value is UserFormSuccess) {
+        pendingAvatarBytes.value = null;
+        pendingAvatarContentType.value = null;
+        removeAvatar.value = false;
+      }
     }
 
     return Scaffold(
@@ -197,13 +339,53 @@ class const _UserProfileForm({required this.user, this.authUser}) extends HookWi
               Center(
                 child: Padding(
                   padding: const EdgeInsets.only(bottom: 12),
-                  child: UserAvatar(
-                    photoUrl: user.photoUrl ?? currentAuthUser?.photoURL,
-                    initials: (user.firstName.isNotEmpty && user.lastName.isNotEmpty)
-                        ? '${user.firstName[0]}${user.lastName[0]}'.toUpperCase()
-                        : (displayName.text.trim().isNotEmpty ? displayName.text.trim()[0].toUpperCase() : '?'),
-                    radius: 44,
-                    textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 30),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      InkWell(
+                        onTap: showPhotoOptions,
+                        customBorder: const CircleBorder(),
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            if (pendingAvatarBytes.value != null)
+                              CircleAvatar(
+                                radius: 44,
+                                backgroundImage: MemoryImage(pendingAvatarBytes.value!),
+                              )
+                            else
+                              UserAvatar(
+                                photoUrl: removeAvatar.value ? null : (user.photoUrl ?? currentAuthUser?.photoURL),
+                                initials: (user.firstName.isNotEmpty && user.lastName.isNotEmpty)
+                                    ? '${user.firstName[0]}${user.lastName[0]}'.toUpperCase()
+                                    : (displayName.text.trim().isNotEmpty
+                                        ? displayName.text.trim()[0].toUpperCase()
+                                        : '?'),
+                                radius: 44,
+                                textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 30),
+                              ),
+                            Positioned(
+                              right: -2,
+                              bottom: -2,
+                              child: CircleAvatar(
+                                radius: 15,
+                                backgroundColor: Theme.of(context).colorScheme.primary,
+                                child: Icon(
+                                  Icons.camera_alt_outlined,
+                                  size: 16,
+                                  color: Theme.of(context).colorScheme.onPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      TextButton(
+                        onPressed: showPhotoOptions,
+                        child: Text(hasExistingPhoto ? 'Change photo' : 'Add photo'),
+                      ),
+                    ],
                   ),
                 ),
               ),

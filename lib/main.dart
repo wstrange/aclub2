@@ -6,6 +6,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' hide EmailAuthProvider;
 
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:logging/logging.dart';
 import 'package:material_ui/material_ui.dart';
@@ -142,8 +143,8 @@ Future<void> _connectToFirebaseEmulator() async {
     // Connect Firestore Emulator (default port: 8080)
     FirebaseFirestore.instance.useFirestoreEmulator(localHost, 8080, automaticHostMapping: false);
 
-    // Connect Storage Emulator if you use it (default port: 9199)
-    // await FirebaseStorage.instance.useStorageEmulator(localHost, 9199);
+    // Connect Storage Emulator (default port: 9199)
+    await FirebaseStorage.instance.useStorageEmulator(localHost, 9199);
   } catch (e) {
     _log.warning('Error connecting to Firebase Emulator: $e');
   }
