@@ -6,6 +6,8 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:shared_models/shared_models.dart';
 import 'package:logging/logging.dart';
 
+import 'services/avatar_storage.dart';
+
 final _log = Logger("Repository");
 
 const String defaultSectionId = "national";
@@ -28,11 +30,23 @@ class _CachedUserProfile({required this.profile, required this.cachedAt}) {
   final DateTime cachedAt;
 }
 
-class AlpineRepository({FirebaseFirestore? firestore, FirebaseStorage? storage}) {
+class AlpineRepository({
+  FirebaseFirestore? firestore,
+  FirebaseStorage? storage,
+  AvatarStorageStrategy? avatarStorage,
+  AvatarStorageBackend? avatarStorageBackend,
+}) {
   final FirebaseFirestore? _customFirestore = firestore;
   final FirebaseStorage? _customStorage = storage;
+  final AvatarStorageStrategy? _customAvatarStorage = avatarStorage;
+  final AvatarStorageBackend? _avatarStorageBackend = avatarStorageBackend;
   FirebaseFirestore get _firestore => _customFirestore ?? FirebaseFirestore.instance;
-  FirebaseStorage get _storage => _customStorage ?? FirebaseStorage.instance;
+  late final AvatarStorageStrategy _avatarStorage = _customAvatarStorage ??
+      createAvatarStorageStrategy(
+        backend: _avatarStorageBackend,
+        firestore: _customFirestore,
+        storage: _customStorage,
+      );
 
   this;
 
@@ -471,35 +485,24 @@ class AlpineRepository({FirebaseFirestore? firestore, FirebaseStorage? storage})
     }
   }
 
-  /// Uploads a profile avatar image for [uid] to Firebase Storage and returns
-  /// its download URL.
+  /// Uploads a profile avatar image for [uid] using the configured
+  /// [AvatarStorageStrategy] and returns its URL/URI.
   Future<String> uploadUserAvatar({
     required String uid,
     required Uint8List bytes,
     String contentType = 'image/jpeg',
-  }) async {
-    final ext = switch (contentType) {
-      'image/png' => 'png',
-      'image/webp' => 'webp',
-      _ => 'jpg',
-    };
-    final ref = _storage.ref('avatars/$uid/avatar.$ext');
-    await ref.putData(
-      bytes,
-      SettableMetadata(contentType: contentType, cacheControl: 'public, max-age=86400'),
+  }) {
+    return _avatarStorage.uploadAvatar(
+      uid: uid,
+      bytes: bytes,
+      contentType: contentType,
     );
-    return ref.getDownloadURL();
   }
 
-  /// Deletes any custom profile avatar stored for [uid] in Firebase Storage.
-  Future<void> deleteUserAvatar(String uid) async {
-    for (final ext in const ['jpg', 'png', 'webp']) {
-      try {
-        await _storage.ref('avatars/$uid/avatar.$ext').delete();
-      } on FirebaseException catch (e) {
-        if (e.code != 'object-not-found') rethrow;
-      }
-    }
+  /// Deletes any custom profile avatar stored for [uid] using the configured
+  /// [AvatarStorageStrategy].
+  Future<void> deleteUserAvatar(String uid) {
+    return _avatarStorage.deleteAvatar(uid);
   }
 
   /// Atomically registers an FCM token for the given [uid].

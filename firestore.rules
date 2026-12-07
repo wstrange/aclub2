@@ -59,6 +59,23 @@ service cloud.firestore {
       allow write: if isUser(userId);
     }
 
+    // Avatars collection (demo Firestore avatar storage strategy)
+    match /avatars/{userId} {
+      function isValidAvatar() {
+        return request.resource.data.keys().hasAll(['data', 'contentType', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['data', 'contentType', 'updatedAt'])
+          && request.resource.data.data is bytes
+          && request.resource.data.data.size() <= 950 * 1024
+          && request.resource.data.contentType is string
+          && request.resource.data.contentType.matches('image/(jpeg|png|webp)')
+          && request.resource.data.updatedAt is timestamp;
+      }
+
+      allow read: if isSignedIn();
+      allow create, update: if isUser(userId) && isValidAvatar();
+      allow delete: if isUser(userId);
+    }
+
     // Collection group query for registrations (allows users to query their own registrations)
     match /{path=**}/registrations/{registrationId} {
       allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isGlobalAdmin());

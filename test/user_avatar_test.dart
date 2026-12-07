@@ -1,6 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:aclub2/widgets/user_avatar.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 
 void main() {
@@ -57,6 +60,29 @@ void main() {
 
       expect(find.byType(ClipOval), findsOneWidget);
       expect(find.byType(CachedNetworkImage), findsOneWidget);
+    });
+
+    testWidgets('renders memory image when photoUrl is a firestore:// URI', (tester) async {
+      final sample = img.Image(width: 8, height: 8);
+      img.fill(sample, color: img.ColorRgb8(0, 128, 255));
+      final pngBytes = Uint8List.fromList(img.encodePng(sample));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UserAvatar(
+              photoUrl: 'firestore://avatars/user-1?v=123',
+              initials: 'FS',
+              firestoreLoader: (_) async => pngBytes,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ClipOval), findsOneWidget);
+      expect(find.byType(Image), findsOneWidget);
+      expect(find.byType(CachedNetworkImage), findsNothing);
     });
   });
 }

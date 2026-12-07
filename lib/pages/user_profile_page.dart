@@ -14,6 +14,7 @@ import '../routes.dart';
 import '../services/fcm_service.dart';
 import '../state/user_state_cubit.dart';
 import '../utils/avatar_cache.dart';
+import '../utils/avatar_compression.dart';
 import '../utils/phone_formatter.dart';
 import '../widgets/user_avatar.dart';
 
@@ -198,24 +199,31 @@ class const _UserProfileForm({required this.user, this.authUser}) extends HookWi
         );
         if (picked == null) return;
         final bytes = await picked.readAsBytes();
-        if (!context.mounted) return;
-        if (bytes.length > 2 * 1024 * 1024) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Please choose an image smaller than 2 MB.')),
-          );
-          return;
-        }
         final lowerName = picked.name.toLowerCase();
         final mime = picked.mimeType?.toLowerCase();
-        final contentType = (mime == 'image/png' || lowerName.endsWith('.png'))
+        final detectedContentType = (mime == 'image/png' || lowerName.endsWith('.png'))
             ? 'image/png'
             : (mime == 'image/webp' || lowerName.endsWith('.webp'))
             ? 'image/webp'
-            : 'image/jpeg';
+            : (mime == 'image/jpeg' || mime == 'image/jpg' || lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg'))
+            ? 'image/jpeg'
+            : null;
 
-        pendingAvatarBytes.value = bytes;
-        pendingAvatarContentType.value = contentType;
+        final compressed = await compressAvatarImage(
+          bytes,
+          contentType: detectedContentType,
+        );
+        if (!context.mounted) return;
+
+        pendingAvatarBytes.value = compressed.bytes;
+        pendingAvatarContentType.value = compressed.contentType;
         removeAvatar.value = false;
+      } on FormatException catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(e.message)),
+          );
+        }
       } catch (e) {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
