@@ -59,4 +59,4 @@ agent/
 .glm
 skills-lock.json
 
-android/build/reports/problems/problems-report.html
+android/build/
